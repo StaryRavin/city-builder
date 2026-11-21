@@ -256,7 +256,7 @@ else{wall('up'+si,a,c,0,H,n,bays/4,N/4);HS.back++;}
 var Oc=offsetPoly(P,1.0),y0=H-0.3,y1=H+1.3;
 for(var j=0;j<Oc.length;j++){var a2=Oc[j],b2=Oc[(j+1)%Oc.length],L2=len(sub(b2,a2));if(L2<0.1)continue;var d2=mul(sub(b2,a2),1/L2);wall('trim'+si,a2,b2,y0,y1,mul([d2[1],-d2[0]],sg),1,1);}
 var ar=Math.abs(signedArea(P)),per=P.reduce(function(acc,q,ii){return acc+len(sub(P[(ii+1)%P.length],q))},0),inr=2*ar/per;
-var hip=st.roofType==='hip'&&inr>2;
+var hip=st.roofType==='hip'&&inr>2&&P.length===4;   // вальма — только на прямоугольных домах, на угловых — мансарда
 if(hip){var rd2=inr*0.9,In2=offsetPoly(P,-rd2);if(Math.sign(signedArea(In2))!==Math.sign(signedArea(P))||Math.abs(signedArea(In2))>Math.abs(signedArea(P)))hip=false;
   else{var rh2=Math.min(rd2*0.85,FH*1.4);for(var k2=0;k2<Oc.length;k2++)slope('roof'+si,Oc[k2],Oc[(k2+1)%Oc.length],In2[k2],In2[(k2+1)%In2.length],y1,y1+rh2);cap('roof'+si,In2,y1+rh2)}}
 if(hip){}
