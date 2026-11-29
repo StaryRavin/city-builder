@@ -98,7 +98,7 @@ pub fn events_tick(w: &mut World) { let unemp = w.stats.unemp; let ids: Vec<Id> 
         let (g, m) = (bb.garbage, bb.mail);
         if g > 25. { request(w, ReqCat::Garbage, Some(id), None); } if m > 8. && !temp { request(w, ReqCat::Post, Some(id), None); }
         let cr = 0.0006 * ppl * (0.4 + unemp * 3.) * (1. - cov[Cov::Police as usize] * 0.8); if r1 < cr { w.buildings.get_mut(&id).unwrap().crime += 1; request(w, ReqCat::Police, Some(id), None); w.stats.crimes += 1; }
-        if !burning { let fr = 0.00002 * (1. + floors.max(1) as f32 * 0.1) * if smoke { 0.5 } else { 1. } * (1. - cov[Cov::Fire as usize] * 0.6) * if temp { 3. } else { 1. };
+        if !burning { let fr = 0.000003 * (1. + floors.max(1) as f32 * 0.1) * if smoke { 0.5 } else { 1. } * (1. - cov[Cov::Fire as usize] * 0.6) * if temp { 3. } else { 1. };
             if r2 < fr { let bb = w.buildings.get_mut(&id).unwrap(); bb.burning = true; bb.fire = 0.; request(w, ReqCat::Fire, Some(id), None); w.stats.fires += 1; } }
         else { let bb = w.buildings.get_mut(&id).unwrap(); bb.fire += 1.; if bb.fire >= 6. { burn_down(w, id); continue; } }
         let b = &w.buildings[&id]; let t = &w.ter;

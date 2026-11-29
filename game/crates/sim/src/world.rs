@@ -35,7 +35,7 @@ impl World {
             crews: BTreeMap::new(), stops: BTreeMap::new(), lines: BTreeMap::new(), ferries: BTreeMap::new(), requests: BTreeMap::new(), req_index: BTreeMap::new(), districts: BTreeMap::new(),
             policies: BTreeSet::new(), budget: Budget { money: 600000., tax: Taxes { res: [9.; 5], com: 10., off: 10., ind: 10., branch }, funding, loans: vec![], today: DayBook::default(), last: DayBook::default(), history: vec![], neg_days: 0 },
             econ: Econ { cycle: 0.1, wage_k: 1., price_idx: 1., ..Default::default() },
-            env: Env { temp: 12., weather: Weather::Clear, wind_dir: 0.6, wind_speed: 6., daylight: 1., season: 1, snow_cover: 0. }, demand: Demand { res: 0.5, com: 0.3, ind: 0.3, off: 0.0 },
+            env: Env { temp: 12., weather: Weather::Clear, wind_dir: 0.6, wind_speed: 6., daylight: 1., season: 1, snow_cover: 0. }, demand: Demand { res: 0.5, com: 0.3, ind: 0.3, off: 0.0, move_in: 0.5 },
             stats: Stats::default(), settings: Settings { instant_build: false, sandbox_money: false, unlock_all: false, style: Style::Euro, contractors: 0, trade_power: true, trade_water: true, trade_garbage: true, left_hand: false },
             tiles: vec![false; TILES * TILES], milestone: 0, tiles_bought: 0, outside: vec![], defs: defs_map(builtin_buildings()), log: vec![], game_over: None, util: UtilStats::default(),
             reloc_jobs: 0, topo_ver: 1, b_ver: 1, transit_ver: 1, cells_dirty: true, step_n: 0, mods: vec![], taxis_free: 0,

@@ -71,5 +71,5 @@ pub fn make_name(r: &mut Rng) -> String { format!("{} {}", r.pick(&FIRST), r.pic
 pub fn fmt_money(v: f64) -> String {
     let neg = v < 0.0; let s = format!("{}", v.abs().round() as i64); let mut o = String::new();
     for (i, ch) in s.chars().enumerate() { if i > 0 && (s.len() - i) % 3 == 0 { o.push(' '); } o.push(ch); }
-    format!("{}{} ₽", if neg { "−" } else { "" }, o)
+    format!("{}{} руб.", if neg { "−" } else { "" }, o)
 }

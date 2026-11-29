@@ -15,7 +15,8 @@ pub fn new_game(seed: u64) -> World { let mut w = World::new(seed, false);
     // ж/д на севере, через карту
     let r1 = snap_point(&w, 2., 300., Net::Rail, None, 0., 0., 0., 0.); let r2 = snap_point(&w, MAP - 2., 360., Net::Rail, None, 0., 0., 0., 0.);
     place_road(&mut w, r1, r2, RoadType::Rail, Some([1280., 250.]), 0., None, SegState::Open);
-    crate::progression::detect_outside(&mut w); crate::zoning::rebuild_cells(&mut w); ensure_graph(&mut w);
+    for s in w.segs.values_mut() { if s.rtype != RoadType::Street2 { s.federal = true; } } // трасса и ж/д — федеральные, город их не содержит
+    crate::progression::detect_outside(&mut w); crate::zoning::rebuild_cells(&mut w); ensure_graph(&mut w); crate::construction::crew_pool(&mut w);
     w.log("Добро пожаловать! Проложите улицы от съезда с шоссе, разметьте зоны и поставьте подстанцию, водозабор и сброс."); w }
 /// город для тестов и демо: улицы, зоны, сети и службы сразу открыты
 pub fn demo_city(seed: u64) -> World { let mut w = new_game(seed); w.settings.unlock_all = true; w.budget.money = 5_000_000.;

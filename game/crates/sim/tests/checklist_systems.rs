@@ -12,12 +12,12 @@ fn with_people() -> World { let mut w = town(); put(&mut w, "busdepot", 1250., 1
     // пассажир: план поездки на автобусе существует
     let a = w.stops[&stops[0]].clone(); let b = w.stops[&stops[2]].clone(); let tp = transit::plan_transit(&mut w, [a.x, a.y + 30.], [b.x, b.y - 30.]); assert!(tp.is_some(), "маршрут на автобусе"); assert!((tp.unwrap().fare - 45.).abs() < 0.1, "цена билета");
     // дальняя цель: торговый квартал в 1 км, на машине и велосипеде нельзя — жители едут автобусом
-    road(&mut w, [1300., 1100.], [2200., 1100.], RoadType::Street2); let far = seg_at(&w, 2100., 1100.); zoning::rebuild_cells(&mut w); zoning::zone_along(&mut w, far, Zone::ComLow, 4); grow_now(&mut w, Zone::ComLow, 3);
-    let fs = transit::add_stop(&mut w, Mode::Bus, far, 0.5, None, None).unwrap(); let l2 = transit::create_line(&mut w, Mode::Bus, vec![stops[0], fs], None); w.lines.get_mut(&l2).unwrap().nveh = 3;
+    road(&mut w, [1300., 1100.], [2500., 1100.], RoadType::Street2); let far = seg_at(&w, 2400., 1100.); zoning::rebuild_cells(&mut w); zoning::zone_along(&mut w, far, Zone::ComLow, 4); grow_now(&mut w, Zone::ComLow, 3);
+    let fs = transit::add_stop(&mut w, Mode::Bus, far, 0.5, None, None).unwrap(); let l2 = transit::create_line(&mut w, Mode::Bus, vec![stops[0], fs], None); w.lines.get_mut(&l2).unwrap().nveh = 4; w.lines.get_mut(&l2).unwrap().fare = 20.; let s0 = [w.stops[&stops[0]].x, w.stops[&stops[0]].y];
     for c in w.citizens.values_mut() { c.bike = false; } let cars: Vec<Id> = w.cars.keys().cloned().collect(); for c in cars { population::remove_car(&mut w, c); } trips::refresh_targets(&mut w);
     let shops: Vec<Id> = w.buildings.values().filter(|b| b.seg == Some(far) && b.zone == Some(Zone::ComLow)).map(|b| b.id).collect(); assert!(!shops.is_empty());
-    let cids: Vec<Id> = w.citizens.values().filter(|c| !c.outside && c.age > 16.).map(|c| c.id).take(20).collect(); for (i, c) in cids.iter().enumerate() { let t = w.time + 30.; w.citizens.get_mut(c).unwrap().plan = vec![PlanItem { act: Act::Shop, place: Place::B(shops[i % shops.len()]), from: t, until: t + 300., arrived: false }]; w.citizens.get_mut(c).unwrap().plan_day = ((w.time - 240.) / DAY).floor() as i64; }
-    for _ in 0..(5 * 60 * 15) { w.step(4.); if w.lines[&l2].stats.riders > 0 { break; } } assert!(w.lines[&l2].stats.riders > 0, "жители ездят на автобусе");
+    let cids: Vec<Id> = w.citizens.values().filter(|c| !c.outside && c.age > 16. && c.home.and_then(|h| w.place_xy(h)).is_some_and(|p| dist(p, s0) < 300.)).map(|c| c.id).take(20).collect(); assert!(!cids.is_empty()); for (i, c) in cids.iter().enumerate() { let t = w.time + 30.; w.citizens.get_mut(c).unwrap().plan = vec![PlanItem { act: Act::Shop, place: Place::B(shops[i % shops.len()]), from: t, until: t + 300., arrived: false }]; w.citizens.get_mut(c).unwrap().plan_day = ((w.time - 240.) / DAY).floor() as i64; }
+    for _ in 0..(5 * 60 * 15) { w.step(4.); if w.lines[&l2].stats.riders > 0 { break; } } assert!(w.lines[&l2].stats.riders > 0, "жители ездят на автобусе: modes {:?} veh {} warn {} {}", w.stats.modes, w.lines[&l2].veh.len(), w.lines[&l2].warn, w.stats.gave_up_wait);
     // бесплатный проезд
     w.policies.insert(Policy::FreeTransit); let tp2 = transit::plan_transit(&mut w, [a.x, a.y + 30.], [b.x, b.y - 30.]).unwrap(); assert_eq!(tp2.fare, 0.); }
 

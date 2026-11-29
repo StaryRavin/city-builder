@@ -41,7 +41,7 @@ pub fn add_segment(w: &mut World, a: Id, b: Id, rt: RoadType, ctrl: Option<P2>, 
     let id = w.id(); let (pa, pb) = (w.nodes[&a].p(), w.nodes[&b].p()); let c = ctrl.unwrap_or([(pa[0] + pb[0]) / 2., (pa[1] + pb[1]) / 2.]);
     let mut up = std::collections::BTreeSet::new(); if rt.d().util { up.insert(Upgrade::Utility); } if rt.d().sidewalk { up.insert(Upgrade::Sidewalk); }
     let district = w.ter.district[crate::terrain::idx(c[0], c[1])];
-    w.segs.insert(id, Seg { id, a, b, c, rtype: rt, up, state, name: String::new(), closed: false, closed_lanes: 0, cond: 1., snow: 0., traffic: 0., district, project: None, util_off: false, park_cap: 0, park_used: 0,
+    w.segs.insert(id, Seg { id, a, b, c, rtype: rt, up, state, name: String::new(), closed: false, closed_lanes: 0, cond: 1., snow: 0., traffic: 0., district, project: None, util_off: false, park_cap: 0, park_used: 0, federal: false,
         pts: vec![], z: vec![], kind: vec![], len: 1., bb: [0.; 4], f_elev: 0., f_water: 0., f_tunnel: 0., grade: 0. });
     w.nodes.get_mut(&a).unwrap().segs.push(id); w.nodes.get_mut(&b).unwrap().segs.push(id); tessellate(w, id); w.topo_ver += 1; w.cells_dirty = true; id }
 pub fn remove_segment(w: &mut World, id: Id) { let Some(s) = w.segs.remove(&id) else { return };
@@ -56,7 +56,7 @@ pub fn split_segment(w: &mut World, sid: Id, t: f32) -> Id {
     let m = [q0[0] + (q1[0] - q0[0]) * t, q0[1] + (q1[1] - q0[1]) * t];
     let zt = { let n = s.z.len() - 1; let f = t * n as f32; let i = (f as usize).min(n - 1); s.z[i] + (s.z[i + 1] - s.z[i]) * (f - i as f32) }; let nid = add_node(w, m[0], m[1], Some(zt));
     let s1 = add_segment(w, s.a, nid, s.rtype, Some(q0), s.state); let s2 = add_segment(w, nid, s.b, s.rtype, Some(q1), s.state);
-    for x in [s1, s2] { let g = w.segs.get_mut(&x).unwrap(); g.up = s.up.clone(); g.cond = s.cond; g.district = s.district; g.project = s.project; g.name = s.name.clone(); g.closed = s.closed; g.closed_lanes = s.closed_lanes; }
+    for x in [s1, s2] { let g = w.segs.get_mut(&x).unwrap(); g.up = s.up.clone(); g.federal = s.federal; g.cond = s.cond; g.district = s.district; g.project = s.project; g.name = s.name.clone(); g.closed = s.closed; g.closed_lanes = s.closed_lanes; }
     if let Some(pid) = s.project { if let Some(p) = w.projects.get_mut(&pid) { p.targets.retain(|&x| x != sid); p.targets.push(s1); p.targets.push(s2); } }
     for st in w.stops.values_mut() { if st.seg == Some(sid) { if st.t < t { st.seg = Some(s1); st.t /= t; } else { st.seg = Some(s2); st.t = (st.t - t) / (1. - t); } } }
     for bd in w.buildings.values_mut() { if bd.seg == Some(sid) { if bd.t < t { bd.seg = Some(s1); bd.t /= t; } else { bd.seg = Some(s2); bd.t = (bd.t - t) / (1. - t); } } }

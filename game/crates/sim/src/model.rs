@@ -25,7 +25,7 @@ pub enum PtKind { Ground, Bridge, BridgeWater, Tunnel }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Seg { pub id: Id, pub a: Id, pub b: Id, pub c: P2, pub rtype: RoadType, pub up: BTreeSet<Upgrade>, pub state: SegState, pub name: String,
     pub closed: bool, pub closed_lanes: u8, pub cond: f32, pub snow: f32, pub traffic: f32, pub district: u16, pub project: Option<Id>, pub util_off: bool,
-    pub park_cap: u32, pub park_used: u32,
+    pub park_cap: u32, pub park_used: u32, #[serde(default)] pub federal: bool,
     #[serde(skip)] pub pts: Vec<P2>, #[serde(skip)] pub z: Vec<f32>, #[serde(skip)] pub kind: Vec<PtKind>, #[serde(skip)] pub len: f32,
     #[serde(skip)] pub bb: [f32; 4], #[serde(skip)] pub f_elev: f32, #[serde(skip)] pub f_water: f32, #[serde(skip)] pub f_tunnel: f32, #[serde(skip)] pub grade: f32 }
 impl Seg { pub fn d(&self) -> &'static RoadDef { self.rtype.d() } pub fn usable(&self) -> bool { matches!(self.state, SegState::Open | SegState::Works) } }
@@ -184,7 +184,7 @@ impl Weather { pub fn name(self) -> &'static str { match self { Weather::Clear =
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Env { pub temp: f32, pub weather: Weather, pub wind_dir: f32, pub wind_speed: f32, pub daylight: f32, pub season: u8, pub snow_cover: f32 }
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
-pub struct Demand { pub res: f32, pub com: f32, pub ind: f32, pub off: f32 }
+pub struct Demand { pub res: f32, pub com: f32, pub ind: f32, pub off: f32, #[serde(default)] pub move_in: f32 }
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct Stats { pub pop: usize, pub labor: usize, pub employed: usize, pub unemp: f32, pub vac_jobs: u32, pub homes: u32, pub vac_homes: u32, pub happy: f32,
     pub births: u64, pub deaths: u64, pub immigrated: u64, pub emigrated: u64, pub emig_reason: BTreeMap<String, u64>, pub moved_cheaper: u64, pub modes: BTreeMap<String, u64>,

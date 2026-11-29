@@ -14,7 +14,7 @@ fn finish_road(g: &mut Game, segs: Vec<Id>) { if segs.is_empty() { return; }
     let bad = segs.iter().filter_map(|s| w.segs.get(s)).any(|s| s.pts.iter().any(|p| !sim::zoning::owned(w, p[0], p[1]) && !(p[0] <= 30. || p[1] <= 30. || p[0] >= MAP - 30. || p[1] >= MAP - 30.) || p[0] < 0. || p[1] < 0. || p[0] > MAP || p[1] > MAP));
     if bad || !w.can_afford(cost * 0.2) { for s in segs { remove_segment(w, s); } g.say(if bad { "Нельзя строить за пределами купленных участков" } else { "Не хватает денег на дорогу" }); return; }
     let p = sim::construction::project_for_segments(w, &segs); let eta = p.and_then(|p| w.projects.get(&p)).map(sim::construction::eta_days).unwrap_or(0.);
-    g.say(format!("Проект дороги: {} ₽, срок ≈ {:.0} дн. (стройка начнётся, когда освободится бригада)", fmt_money(cost), eta)); g.dirty_static = true; }
+    g.say(format!("Проект дороги: {}, срок ≈ {:.0} дн. (стройка начнётся, когда освободится бригада)", fmt_money(cost), eta)); g.dirty_static = true; }
 pub fn tools_system(mut g: ResMut<Game>, mouse: Res<ButtonInput<MouseButton>>, keys: Res<ButtonInput<KeyCode>>, windows: Query<&Window, With<PrimaryWindow>>, cams: Query<(&Camera, &GlobalTransform), With<crate::MainCam>>, mut contexts: EguiContexts) {
     let over_ui = contexts.ctx_mut().wants_pointer_input() || contexts.ctx_mut().is_pointer_over_area(); let kb = contexts.ctx_mut().wants_keyboard_input();
     g.cursor = pick(&g.w, &windows, &cams);
@@ -47,7 +47,7 @@ pub fn tools_system(mut g: ResMut<Game>, mouse: Res<ButtonInput<MouseButton>>, k
                 None => { let u = g.upgrade.unwrap_or(Upgrade::Trees); if g.up_remove { Change { rtype: None, add: vec![], remove: vec![u] } } else { Change { rtype: None, add: vec![u], remove: vec![] } } } };
             let st = g.w.segs[&sid].state;
             if st == SegState::Plan { let s = g.w.segs.get_mut(&sid).unwrap(); if let Some(t) = ch.rtype { s.rtype = t; } for u in &ch.add { s.up.insert(*u); } for u in &ch.remove { s.up.remove(u); } tessellate(&mut g.w, sid); g.say("План дороги изменён"); }
-            else { let p = sim::construction::project_for_reconstruct(&mut g.w, &[sid], ch); if let Some(p) = p { let pr = &g.w.projects[&p]; let msg = format!("Реконструкция: {} ₽, участок {}", fmt_money(pr.cost), if pr.partial { "сузят на время работ" } else { "перекроют, транспорт пойдёт в объезд" }); g.say(msg); } }
+            else { let p = sim::construction::project_for_reconstruct(&mut g.w, &[sid], ch); if let Some(p) = p { let pr = &g.w.projects[&p]; let msg = format!("Реконструкция: {}, участок {}", fmt_money(pr.cost), if pr.partial { "сузят на время работ" } else { "перекроют, транспорт пойдёт в объезд" }); g.say(msg); } }
             g.dirty_static = true; } },
         Tool::Zone => { if g.zone_rect { if click { g.drag_from = Some([x, y]); } if released { if let Some(a) = g.drag_from.take() { let z = g.zone; let n = sim::zoning::paint_zone_poly(&mut g.w, &[a, [x, a[1]], [x, y], [a[0], y]], z); g.say(format!("Размечено клеток: {}", n)); g.dirty_static = true; } } }
             else if held { let (r, z) = (g.brush_r, g.zone); sim::zoning::paint_zone(&mut g.w, x, y, r, z); g.dirty_static = true; } }

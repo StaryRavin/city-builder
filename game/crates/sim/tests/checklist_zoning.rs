@@ -2,7 +2,7 @@
 mod common; use common::*;
 
 #[test] fn rci_zones_and_density_capacity() { let mut w = town(); for sid in w.segs.keys().cloned().collect::<Vec<_>>() { if w.segs[&sid].rtype == RoadType::Street2 { zoning::zone_along(&mut w, sid, Zone::ResLow, 6); } }
-    w.demand = Demand { res: 1., com: 1., ind: 1., off: 1. };
+    w.demand = Demand { res: 1., com: 1., ind: 1., off: 1., move_in: 1. };
     let low = grow_now(&mut w, Zone::ResLow, 3); for b in &low { let b = &w.buildings[b]; assert!(b.homes >= 1 && b.homes <= 2, "частный дом — 1–2 семьи, а не {}", b.homes); assert!(b.floors <= 2); }
     // высотки и офисы: перезонируем и вырастим на высокой стоимости земли
     let mut w2 = town(); for k in w2.ter.lv.iter_mut() { *k = 0.95; } let segs: Vec<Id> = w2.segs.keys().cloned().collect();

@@ -12,6 +12,8 @@ use crate::traffic::*;
 use crate::util::*;
 use crate::world::World;
 
+/// доля налогов, которая остаётся в городском бюджете
+pub const CITY_SHARE: f64 = 0.25;
 pub fn tax_for(w: &World, b: &Building, kind: ZKind, edu: u8) -> f32 { let t = &w.budget.tax; let mut x = match kind { ZKind::Res => t.res[edu as usize], ZKind::Com | ZKind::Mix => t.com, ZKind::Off => t.off, ZKind::Ind => t.ind };
     if kind == ZKind::Ind { if let Some(o) = w.bdef(b).and_then(|d| d.out) { if let Some(v) = t.branch.get(&o) { x = *v; } } }
     if let Some(d) = w.districts.get(&b.district) { x += match kind { ZKind::Res => d.tax.res, ZKind::Com | ZKind::Mix => d.tax.com, ZKind::Off => d.tax.off, ZKind::Ind => d.tax.ind }; } x.max(0.) }
@@ -19,7 +21,7 @@ fn rent_biz(w: &World, b: &Building) -> f64 { (40. + w.ter.lv[crate::terrain::id
 pub fn economy_daily(w: &mut World) {
     // налог на доходы жителей
     let mut inc = 0.; for c in w.citizens.values() { if c.job.is_none() || c.outside || c.tourist { continue; } let Some(Place::B(h)) = c.home else { continue }; let Some(b) = w.buildings.get(&h) else { continue };
-        inc += WAGE[c.edu as usize] * w.econ.wage_k as f64 * tax_for(w, b, ZKind::Res, c.edu) as f64 / 100.; } w.earn(inc, "tax_res");
+        inc += WAGE[c.edu as usize] * w.econ.wage_k as f64 * tax_for(w, b, ZKind::Res, c.edu) as f64 / 100.; } w.earn(inc * CITY_SHARE, "tax_res");
     let price = w.econ.price_idx as f64; let ids: Vec<Id> = w.buildings.keys().cloned().collect();
     for id in ids { let b = w.buildings[&id].clone(); if !b.open() { continue; } let d = w.bdef(&b).cloned(); let kind = match (b.zkind(), &d) { (Some(k), _) => k, (None, Some(d)) if d.earns => ZKind::Ind, _ => continue }; if kind == ZKind::Res { continue; }
         let wages: f64 = b.workers.iter().filter_map(|i| w.citizens.get(i)).map(|c| WAGE[c.edu as usize]).sum::<f64>() * 0.5; let staff = b.workers.len() as f64; let staff = b.workers.len() as f64;
@@ -41,7 +43,7 @@ pub fn economy_daily(w: &mut World) {
                 if made > 0. && w.rng.chance(0.5) { ship_from(w, id, out, made.min(20.)); } }
             _ => {} }
         let profit = rev - cost; let bb = w.buildings.get_mut(&id).unwrap(); bb.profit = bb.profit * 0.85 + profit * 0.15;
-        if profit > 0. { let t = tax_for(w, &b, kind, 0) as f64; w.earn(profit * t / 100., match kind { ZKind::Off => "tax_off", ZKind::Ind => "tax_ind", _ => "tax_com" }); }
+        if profit > 0. { let t = tax_for(w, &b, kind, 0) as f64; w.earn(profit * t / 100. * CITY_SHARE * 2., match kind { ZKind::Off => "tax_off", ZKind::Ind => "tax_ind", _ => "tax_com" }); }
         // адаптация бизнеса: сокращение → закрытие → новый арендатор, а не мгновенное забрасывание
         if b.zone.is_some() { let dem = match kind { ZKind::Off => w.demand.off, ZKind::Ind => w.demand.ind, _ => w.demand.com }; let t = w.time; let bb = w.buildings.get_mut(&id).unwrap();
             if bb.profit < -200. { bb.loss_days += 1; } else { bb.loss_days = bb.loss_days.saturating_sub(2); }
@@ -55,12 +57,12 @@ pub fn economy_daily(w: &mut World) {
     // расходы служб (с учётом финансирования днём 16 ч и ночью 8 ч)
     let mut up = 0.; for b in w.buildings.values() { if !b.open() { continue; } let Some(d) = w.bdef(b) else { continue }; let mut u = d.upkeep; for m in &b.modules { u += d.modules.iter().find(|x| &x.id == m).map(|x| x.cost * 0.004).unwrap_or(0.); }
         let f = w.budget.funding.get(&d.cat).map(|f| (f.day * 16. + f.night * 8.) / 2400.).unwrap_or(1.); up += u * f as f64; } w.spend(up, "services");
-    let roads: f64 = w.segs.values().filter(|s| s.state == SegState::Open).map(|s| s.d().upkeep * s.len as f64 / 100.).sum(); w.spend(roads, "roads");
+    let roads: f64 = w.segs.values().filter(|s| s.state == SegState::Open && !s.federal).map(|s| s.d().upkeep * s.len as f64 / 100.).sum(); w.spend(roads, "roads");
     let tr: f64 = w.lines.values().map(|l| l.veh.len() as f64 * transit(l.mode).cost_day).sum(); w.spend(tr, "transit"); for l in w.lines.values_mut() { l.stats.today = 0; }
     let npol = w.policies.len() + w.districts.values().map(|d| d.policies.len()).sum::<usize>(); w.spend(npol as f64 * w.stats.pop as f64 * 0.2, "policies");
     w.spend(w.settings.contractors as f64 * 2000., "contractors");
     // экспорт излишков сырья
-    for g in [Good::Oil, Good::Ore, Good::Food, Good::Wood, Good::Materials] { let s = w.econ.stock.get(&g).cloned().unwrap_or(0.); if s > 300. { w.earn((s - 300.) as f64 * g.price() * 0.8, "export"); *w.econ.exported.entry(g).or_insert(0.) += s - 300.; w.econ.stock.insert(g, 300.); } }
+    for g in [Good::Oil, Good::Ore, Good::Food, Good::Wood, Good::Materials] { let s = w.econ.stock.get(&g).cloned().unwrap_or(0.); if s > 300. { w.earn((s - 300.) as f64 * g.price() * 0.05, "export"); *w.econ.exported.entry(g).or_insert(0.) += s - 300.; w.econ.stock.insert(g, 300.); } }
     // индекс цен: дефицит товаров в магазинах и доля импорта поднимают цены
     let (mut lost, mut tot) = (0., 0.); for b in w.buildings.values() { if b.open() && matches!(b.zkind(), Some(ZKind::Com) | Some(ZKind::Mix)) { lost += b.lost_sales; tot += b.lost_sales + b.goods * 0.1 + 1.; } }
     let ls = w.econ.goods_local / (w.econ.goods_local + w.econ.goods_imported + 1.);
@@ -74,7 +76,7 @@ pub fn economy_daily(w: &mut World) {
     let row = HistRow { day: w.day(), inc: ti, exp: te, money: w.budget.money, pop: w.stats.pop }; w.budget.history.push(row); if w.budget.history.len() > 400 { w.budget.history.remove(0); }
     w.budget.last = std::mem::take(&mut w.budget.today);
     // экономический цикл
-    let r = w.rng.f32(); w.econ.cycle = clamp(w.econ.cycle * 0.995 + (r - 0.5) * 0.06, -1., 1.); if w.rng.chance(0.002) { w.econ.cycle = -0.8; w.log("📉 Рецессия: спрос на промышленность и офисы упал"); }
+    let r = w.rng.f32(); w.econ.cycle = clamp(w.econ.cycle * 0.995 + (r - 0.5) * 0.06, -1., 1.); if w.econ.cycle > -0.3 && w.rng.chance(0.0007) { w.econ.cycle = -0.8; w.log("📉 Рецессия: спрос на промышленность и офисы упал"); }
     w.econ.wage_k = clamp(1. + 0.1 * w.econ.cycle, 0.85, 1.15); w.stats.tourists_today = 0;
 }
 pub fn take_loan(w: &mut World, amount: f64) -> bool { let (rate, days) = match amount as i64 { 100000 => (0.03, 730), 300000 => (0.05, 1460), 1000000 => (0.07, 2920), _ => return false };
@@ -83,18 +85,22 @@ pub fn take_loan(w: &mut World, amount: f64) -> bool { let (rate, days) = match 
 /// спрос RCIO
 pub fn demand_tick(w: &mut World) { let (mut pop, mut labor, mut empl, mut edu_hi, mut low_un, mut hap) = (0usize, 0usize, 0usize, 0usize, 0usize, 0f32);
     for c in w.citizens.values() { if c.outside || c.tourist { continue; } pop += 1; hap += c.happy; if c.age >= 18. && c.age < 65. && c.school.is_none() { labor += 1; if c.job.is_some() { empl += 1; } else if c.edu <= 1 { low_un += 1; } if c.edu >= 3 { edu_hi += 1; } } }
-    let (mut homes, mut hh, mut vac, mut jc, mut jo, mut ji) = (0u32, 0u32, 0u32, 0u32, 0u32, 0u32);
-    for b in w.buildings.values() { if matches!(b.st(), BState::Evict | BState::Demolish | BState::Debris) { continue; } homes += b.homes; if b.open() { hh += b.households.len() as u32; }
+    let (mut homes, mut hh, mut vac, mut jc, mut jo, mut ji, mut open_homes) = (0u32, 0u32, 0u32, 0u32, 0u32, 0u32, 0u32);
+    for b in w.buildings.values() { if matches!(b.st(), BState::Evict | BState::Demolish | BState::Debris) { continue; } homes += b.homes; if b.open() { hh += b.households.len() as u32; open_homes += b.homes; }
         let j = if b.open() { effective_jobs(w, b) } else { b.jobs }; match b.zkind() { Some(ZKind::Com) | Some(ZKind::Mix) => jc += j, Some(ZKind::Off) => jo += j, Some(ZKind::Ind) => ji += j, _ => if w.bdef(b).is_some_and(|d| d.earns) { ji += j } }
         if b.open() { vac += effective_jobs(w, b).saturating_sub(b.workers.len() as u32); } }
-    let unemp = if labor > 0 { 1. - empl as f32 / labor as f32 } else { 0. }; let vh = if homes > 0 { 1. - hh as f32 / homes as f32 } else { 0. }; let t = &w.budget.tax; let avg = t.res.iter().sum::<f32>() / 5.;
+    let unemp = if labor > 0 { 1. - empl as f32 / labor as f32 } else { 0. }; let vh = if open_homes > 0 { 1. - hh as f32 / open_homes as f32 } else { 0. }; let t = &w.budget.tax; let avg = t.res.iter().sum::<f32>() / 5.;
     let h = if pop > 0 { hap / pop as f32 } else { 0.6 }; let cy = w.econ.cycle;
-    let res = 0.35 + (1.4 * vac as f32 / (labor as f32 + 60.)).min(0.6) - 2.2 * unemp - 2. * (vh - 0.08).max(0.) - (avg - 9.) * 0.06 + (h - 0.55) * 0.8 + cy * 0.15;
+    let unemployed = labor.saturating_sub(empl) as f32; let excess_unemp = ((unemployed - vac as f32 * 0.5).max(0.)) / (labor as f32).max(1.); // безработица сверх свободных мест
+    let res = 0.35 + (1.4 * vac as f32 / (labor as f32 + 60.)).min(0.6) - 2.2 * excess_unemp - 2. * (vh - 0.08).max(0.) - (avg - 9.) * 0.06 + (h - 0.55) * 0.8 + cy * 0.15;
     let shop = pop as f32 * 0.09 + w.stats.tourists_today as f32 * 0.05; let com = ((shop - jc as f32) / shop.max(25.)).clamp(-1., 0.8) - (t.com - 10.) * 0.05 + cy * 0.15 - (w.econ.price_idx - 1.) * 0.3;
-    let need = pop as f32 * 0.11 + 25.; let ind = ((need - ji as f32) / need.max(30.)).clamp(-1., 0.8) + 0.15 * cy + low_un as f32 / (labor as f32 + 30.) - (t.ind - 10.) * 0.05;
-    let on = edu_hi as f32 * 0.6 + pop as f32 * 0.02; let off = ((on - jo as f32) / on.max(20.)).clamp(-1., 0.8) - (t.off - 10.) * 0.05 + 0.2 * cy;
+    let all_jobs: u32 = w.buildings.values().filter(|b| b.open()).map(|b| effective_jobs(w, b)).sum(); let job_gap = (labor as f32 * 0.95 - all_jobs as f32) / (labor as f32).max(30.); // нехватка рабочих мест
+    let need = pop as f32 * 0.11 + 25.; let ind = (((need - ji as f32) / need.max(30.)) * 0.4 + job_gap * 1.5).clamp(-1., 0.9) + 0.15 * cy + (w.econ.price_idx - 1.) * 0.5 + low_un as f32 / (labor as f32 + 30.) - (t.ind - 10.) * 0.05;
+    let on = edu_hi as f32 * 0.6 + pop as f32 * 0.02; let off = (((on - jo as f32) / on.max(20.)) + job_gap * 0.5).clamp(-1., 0.8) - (t.off - 10.) * 0.05 + 0.2 * cy;
+    // желание переехать в город: работа, счастье, налоги и цикл (пустые квартиры его не снижают — они снижают только спрос на новую стройку)
+    let mv = 0.35 + (1.4 * vac as f32 / (labor as f32 + 60.)).min(0.6) - 2.2 * excess_unemp - (avg - 9.) * 0.06 + (h - 0.55) * 0.8 + cy * 0.15;
     let sm = |a: f32, b: f32| a * 0.8 + clamp(b, -1., 1.) * 0.2; let d = &w.demand;
-    w.demand = Demand { res: sm(d.res, res), com: sm(d.com, com), ind: sm(d.ind, ind), off: sm(d.off, off) };
+    w.demand = Demand { res: sm(d.res, res), com: sm(d.com, com), ind: sm(d.ind, ind), off: sm(d.off, off), move_in: sm(d.move_in, mv) };
     let s = &mut w.stats; s.pop = pop; s.labor = labor; s.employed = empl; s.unemp = unemp; s.vac_jobs = vac; s.homes = homes; s.vac_homes = homes.saturating_sub(hh); s.happy = h; }
 
 /// стоимость земли (раз в день): не быстрее ±2% в день, без «растекания» по дорогам
@@ -127,7 +133,7 @@ pub fn freight_hour(w: &mut World) { let ids: Vec<Id> = w.buildings.values().fil
         w.buildings.get_mut(&id).unwrap().queue = 20.;
         if spawn(w, VCls::Truck, VKind::Truck, from, to, Cb::Freight { to: Some(id), good: Good::Goods, n: 20., export: false }, false, if local { [200, 120, 40] } else { [120, 120, 200] }).is_some() { w.stats.freight_trips += 1; if local { w.econ.goods_local += 20.; } else { w.econ.goods_imported += 20.; } }
         else { w.buildings.get_mut(&id).unwrap().queue = 0.; } } }
-pub fn freight_arrived(w: &mut World, to: Option<Id>, good: Good, n: f32, export: bool) { if export { w.earn(n as f64 * good.price(), "export"); *w.econ.exported.entry(good).or_insert(0.) += n; return; }
+pub fn freight_arrived(w: &mut World, to: Option<Id>, good: Good, n: f32, export: bool) { if export { w.earn(n as f64 * good.price() * 0.05, "export"); *w.econ.exported.entry(good).or_insert(0.) += n; return; } // выручка — у предприятий, городу — пошлина 5%
     if let Some(b) = to.and_then(|t| w.buildings.get_mut(&t)) { if good == Good::Goods && b.zone.is_some() { b.goods += n; b.queue = 0.; } else { *w.econ.stock.entry(good).or_insert(0.) += n; } } }
 
 // ---------- туризм ----------
@@ -148,7 +154,7 @@ pub fn tourism_hour(w: &mut World) { let h = w.minute_of_day() / 60.; if !(8.0..
         w.stats.tourists_today += 1; w.stats.tourists_total += 1; }
     // туристы уезжают
     let leaving: Vec<Id> = w.citizens.values().filter(|c| c.tourist && c.trip.is_none() && w.time > c.leave_at && c.plan.iter().all(|p| p.arrived || w.time > p.until)).map(|c| c.id).collect();
-    for cid in leaving { let c = &w.citizens[&cid]; if let Some(Place::B(h)) = c.home { if let Some(b) = w.buildings.get_mut(&h) { b.guests = b.guests.saturating_sub(1); } }
+    for cid in leaving { let Some(c) = w.citizens.get(&cid) else { continue }; if let Some(Place::B(h)) = c.home { if let Some(b) = w.buildings.get_mut(&h) { b.guests = b.guests.saturating_sub(1); } }
         let out = Place::Out(outs[w.rng.idx(outs.len())]); if c.at == Some(out) || matches!(c.at, Some(Place::Out(_))) { let hh = c.hh; crate::population::emigrate(w, hh, "турист уехал"); continue; }
         let c = w.citizens.get_mut(&cid).unwrap(); c.home = Some(out); c.leave_at = f64::MAX; crate::trips::start_trip(w, cid, out, Act::Home); } }
 pub fn intercity_arrived(_w: &mut World, _station: Id, _back: bool) {}

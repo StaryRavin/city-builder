@@ -23,12 +23,12 @@ pub fn good(t: f32) -> [f32; 4] { heat(1. - t) }
 pub fn terrain_mesh(w: &World, ov: Overlay, season: u8, snow: f32) -> MB { let t = &w.ter; let mut m = MB::default(); let n = N;
     let grass = match season { 0 => [120, 130, 95], 1 => [110, 160, 80], 2 => [95, 150, 70], _ => [150, 140, 80] };
     for j in 0..n { for i in 0..n { let k = j * n + i; let x = (i as f32 + 0.5) * CS; let y = (j as f32 + 0.5) * CS; let h = t.h[k];
-        let mut c = if t.d[k] > 0.2 { rgb([170, 160, 130]) } else if h > 70. { rgb([140, 135, 120]) } else { rgb(grass) };
+        let mut c = if t.d[k] > 0.2 { rgb([60, 80, 90]) } else if h > 70. { rgb([140, 135, 120]) } else { rgb(grass) };
         if t.trees[k] > 30 { c = mix(c, rgb([50, 95, 50]), (t.trees[k] as f32 / 255.).min(0.8)); }
         if snow > 0.05 && t.d[k] < 0.2 { c = mix(c, rgb([240, 244, 250]), snow); }
         let owned = w.settings.unlock_all || w.tiles[sim::zoning::tile_of(x, y)]; if !owned { c = shade(c, 0.72); }
-        let ov_c: Option<[f32; 4]> = match ov { Overlay::WaterPol => if t.d[k] > 0.05 { Some(heat(t.wpol[k])) } else { None }, Overlay::Air => Some(heat(t.apol[k] / 1.2)), Overlay::Ground => Some(heat(t.gpol[k] / 1.)),
-            Overlay::Noise => Some(heat(t.noise[k] / 1.2)), Overlay::LandValue => Some(heat(t.lv[k])), Overlay::Groundwater => Some(mix(rgb([200, 180, 140]), rgb([40, 110, 210]), t.gw[k])),
+        let ov_c: Option<[f32; 4]> = match ov { Overlay::WaterPol => if t.d[k] > 0.05 { Some(heat(t.wpol[k])) } else { None }, Overlay::Air => if t.apol[k] > 0.01 { Some(heat(t.apol[k] / 0.5)) } else { None }, Overlay::Ground => if t.gpol[k] > 0.01 { Some(heat(t.gpol[k] / 0.4)) } else { None },
+            Overlay::Noise => if t.noise[k] > 0.02 { Some(heat(t.noise[k] / 1.)) } else { None }, Overlay::LandValue => Some(heat(t.lv[k])), Overlay::Groundwater => Some(mix(rgb([200, 180, 140]), rgb([40, 110, 210]), t.gw[k])),
             Overlay::Resources => { let v = [(t.oil[k], [30, 30, 30]), (t.ore[k], [170, 90, 50]), (t.fertile[k], [200, 190, 60]), (t.forest[k], [30, 120, 40])].into_iter().fold((0.05f32, None), |a, (v, col)| if v > a.0 { (v, Some(col)) } else { a });
                 v.1.map(|col| mix(c, rgb(col), clamp(v.0 * 1.5, 0.2, 0.9))) }
             Overlay::Districts => { let d = t.district[k]; w.districts.get(&d).map(|dd| mix(c, rgb(dd.color), 0.5)) } _ => None };
@@ -41,7 +41,7 @@ pub fn terrain_mesh(w: &World, ov: Overlay, season: u8, snow: f32) -> MB { let t
     m }
 pub fn water_mesh(w: &World) -> MB { let t = &w.ter; let mut m = MB::default(); let n = N;
     for j in 0..n { for i in 0..n { let k = j * n + i; if t.d[k] < 0.08 { continue; } let x0 = i as f32 * CS; let y0 = j as f32 * CS; let hh = t.h[k] + t.d[k];
-        let c = mix(rgba([40, 100, 170], 0.75), rgba([110, 100, 60], 0.85), clamp(t.wpol[k] * 2., 0., 1.));
+        let c = mix(rgba([30, 110, 210], 0.8), rgba([110, 100, 60], 0.85), clamp(t.wpol[k] * 2., 0., 1.));
         m.quad([x0, hh, y0], [x0 + CS, hh, y0], [x0 + CS, hh, y0 + CS], [x0, hh, y0 + CS], c); } } m }
 
 fn road_color(w: &World, s: &Seg, ov: Overlay) -> [f32; 4] { let d = s.d(); let base = rgb(d.color);
@@ -80,7 +80,7 @@ pub fn roads_mesh(w: &World, ov: Overlay, show_tunnels: bool, night: bool) -> (M
         for (i, p) in s.pts.iter().enumerate() { if i % 5 == 2 && matches!(kinds[i], PtKind::Bridge | PtKind::BridgeWater) { let g = w.ter.ground(p[0], p[1]); let h = (z[i] - g).max(0.); m.bx([p[0], g + h / 2., p[1]], [1.2, h / 2., d.width * 0.35], [1., 0.], rgb([150, 145, 140])); } }
         // уличные фонари ночью
         if night && d.net == Net::Road && d.paved && s.state == SegState::Open { for (i, p) in s.pts.iter().enumerate().step_by(4) { let dd = sim::roads::seg_dir(s, i as f32 / (s.pts.len() - 1) as f32); let q = [p[0] - dd[1] * (hw + 0.5), p[1] + dd[0] * (hw + 0.5)];
-            lights.bx([q[0], z[i] + 6., q[1]], [0.6, 0.3, 0.6], [1., 0.], [1., 0.85, 0.5, 1.]); lights.disc([q[0], z[i] + 0.6, q[1]], 5., [0.45, 0.38, 0.2, 0.5]); } } }
+            lights.bx([q[0], z[i] + 6., q[1]], [0.6, 0.3, 0.6], [1., 0.], [1., 0.85, 0.5, 1.]); lights.disc([q[0], z[i] + 0.6, q[1]], 4., [0.5, 0.42, 0.22, 0.18]); } } }
     for n in w.nodes.values() { let segs: Vec<&Seg> = n.segs.iter().filter_map(|s| w.segs.get(s)).collect(); if segs.len() < 2 { continue; } let s0 = segs[0]; let d = s0.d(); if d.net == Net::Power || s0.f_tunnel > 0.6 { continue; }
         let r = segs.iter().map(|s| s.d().width).fold(0., f32::max) / 2.; let col = road_color(w, s0, ov); m.disc([n.x, n.z + 0.38, n.y], r * 1.05, col);
         if let Some(sg) = &n.signal { let c = if sg.all_red > 0. { [1., 0.1, 0.1, 1.] } else if sg.cur % 2 == 0 { [0.1, 0.9, 0.2, 1.] } else { [1., 0.6, 0.1, 1.] }; m.bx([n.x + r, n.z + 5., n.y + r], [0.4, 0.8, 0.4], [1., 0.], c); } }
@@ -110,7 +110,7 @@ pub fn buildings_mesh(w: &World, ov: Overlay, night: bool) -> (MB, MB) { let mut
         if let Some(c) = building_color(w, b, ov) { wall = c; roof = shade(c, 0.8); }
         let prog = b.project.and_then(|p| w.projects.get(&p)).map(sim::construction::progress).unwrap_or(1.) as f32;
         match b.st() {
-            BState::Plan => { m.prism(&b.poly, g + 0.2, g + 0.5, rgba([150, 190, 230], 0.6), rgba([150, 190, 230], 0.6)); continue; }
+            BState::Plan => { let gm = b.poly.iter().map(|p| w.ter.ground(p[0], p[1])).fold(f32::MIN, f32::max); m.prism(&b.poly, gm + 0.2, gm + 0.5, rgba([150, 190, 230], 0.6), rgba([150, 190, 230], 0.6)); continue; }
             BState::Build => { let h = (full * prog).max(0.6); m.prism(&b.poly, g + 0.1, g + 0.3, rgb([150, 130, 100]), rgb([150, 130, 100]));
                 m.prism(&fp, g, g + h, mix(rgb([170, 170, 170]), wall, prog * 0.7), rgb([200, 120, 40])); // каркас и леса
                 let c = fp[0]; m.bx([c[0], g + full * 0.6 + 4., c[1]], [0.5, full * 0.3 + 4., 0.5], [1., 0.], rgb([230, 180, 30])); continue; } // кран

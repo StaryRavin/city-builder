@@ -112,13 +112,13 @@ fn housing_market(w: &mut World) { let mut vac = vacant(w);
                 else if w.households[&hid].money < -30000. || burden > 0.8 { emigrate(w, hid, "дорогое жильё"); continue; } }
             let Some(h) = w.households.get(&hid) else { continue };
             let hap = h.members.iter().filter_map(|i| w.citizens.get(i)).map(|c| c.happy).sum::<f32>() / h.members.len().max(1) as f32;
-            let hh = w.households.get_mut(&hid).unwrap(); if hap < 0.25 { hh.unhappy_days += 1; } else { hh.unhappy_days = hh.unhappy_days.saturating_sub(1); }
-            if hh.unhappy_days > 40 { emigrate(w, hid, "недовольство"); } }
+            let hh = w.households.get_mut(&hid).unwrap(); if hap < 0.2 { hh.unhappy_days += 1; } else { hh.unhappy_days = hh.unhappy_days.saturating_sub(2); }
+            if hh.unhappy_days > 60 { emigrate(w, hid, "недовольство"); } }
         else { let ok: Vec<Id> = vac.iter().cloned().filter(|v| free_homes(&w.buildings[v]) > 0 && rent_of(w, &w.buildings[v]) <= (income * 0.5).max(400.)).collect();
             if let Some(v) = ok.iter().min_by(|a, b| rent_of(w, &w.buildings[a]).partial_cmp(&rent_of(w, &w.buildings[b])).unwrap()).cloned() { move_in(w, hid, v); if free_homes(&w.buildings[&v]) == 0 { vac.retain(|&x| x != v); } }
             else if w.time - h.homeless_since.unwrap_or(w.time) > 14. * DAY { emigrate(w, hid, "нет жилья"); } } }
     // въезд
-    let free: u32 = vac.iter().map(|v| free_homes(&w.buildings[v])).sum(); let dem = w.demand.res;
+    let free: u32 = vac.iter().map(|v| free_homes(&w.buildings[v])).sum(); let dem = w.demand.move_in;
     let mut n = (free as f32 * (dem + 0.25).clamp(0., 1.) * 0.35).round() as u32; if w.stats.pop < 50 { n = n.max(free.min(8)); }
     for _ in 0..n { vac.retain(|v| free_homes(&w.buildings[v]) > 0); if vac.is_empty() { break; } let v = vac[w.rng.idx(vac.len())];
         let h = immigrant_family(w); move_in(w, h, v); w.stats.immigrated += 1; }
@@ -128,7 +128,7 @@ pub fn effective_jobs(w: &World, b: &Building) -> u32 { let mut j = b.jobs; if l
 /// рынок труда: места по образованию, ближе к дому; без работы долго — семья уезжает
 fn job_market(w: &mut World) { let mut open: Vec<(Id, u32, u8, P2)> = w.buildings.values().filter(|b| b.open() && b.jobs > 0).filter_map(|b| { let f = effective_jobs(w, b).saturating_sub(b.workers.len() as u32); if f > 0 { Some((b.id, f, job_edu(w, b), [b.x, b.y])) } else { None } }).collect();
     let seekers: Vec<Id> = w.citizens.values().filter(|c| c.age >= 18. && c.age < 65. && c.school.is_none() && c.home.is_some() && c.job.is_none() && !c.tourist).map(|c| c.id).collect();
-    for cid in seekers { let c = &w.citizens[&cid]; let hp = c.home.and_then(|p| w.place_xy(p)); let Some(hp) = hp else { continue }; let edu = c.edu;
+    for cid in seekers { let Some(c) = w.citizens.get(&cid) else { continue }; let hp = c.home.and_then(|p| w.place_xy(p)); let Some(hp) = hp else { continue }; let edu = c.edu;
         let mut best = None; let mut bs = f32::MIN;
         for (k, o) in open.iter().enumerate() { if o.1 == 0 || o.2 > edu { continue; } let sc = -dist(o.3, hp) / 1000. - (edu - o.2) as f32 * 0.8 + w.rng.f32() * 0.5; if sc > bs { bs = sc; best = Some(k); } }
         if let Some(k) = best { let bid = open[k].0; open[k].1 -= 1; let shift = night_shift(w, bid); let c = w.citizens.get_mut(&cid).unwrap(); c.job = Some(bid); c.jobless = 0; c.shift = shift; w.buildings.get_mut(&bid).unwrap().workers.push(cid); }
@@ -147,7 +147,7 @@ pub fn edu_cap(w: &World, b: &Building) -> u32 { let d = w.bdef(b).unwrap(); let
 fn schools(w: &mut World) { let mut s: [Vec<Id>; 5] = Default::default();
     for b in w.buildings.values() { if b.open() { if let Some(d) = w.bdef(b) { if d.cat == Cat::Edu { s[d.level as usize].push(b.id); } } } }
     let cids: Vec<Id> = w.citizens.values().filter(|c| c.school.is_none() && c.home.is_some() && !c.outside && !c.tourist).map(|c| c.id).collect();
-    for cid in cids { let c = &w.citizens[&cid]; let lvl = if c.age >= 6. && c.age < 14. { 1 } else if c.age >= 14. && c.age < 18. && c.edu >= 1 { 2 } else if c.age >= 18. && c.age < 21. && c.edu >= 2 && c.job.is_none() { if w.rng.chance(0.02) { if w.rng.chance(0.4) { 4 } else { 3 } } else { 0 } } else { 0 };
+    for cid in cids { let Some(c) = w.citizens.get(&cid) else { continue }; let lvl = if c.age >= 6. && c.age < 14. { 1 } else if c.age >= 14. && c.age < 18. && c.edu >= 1 { 2 } else if c.age >= 18. && c.age < 21. && c.edu >= 2 && c.job.is_none() { if w.rng.chance(0.02) { if w.rng.chance(0.4) { 4 } else { 3 } } else { 0 } } else { 0 };
         if lvl == 0 { continue; } let Some(hp) = c.home.and_then(|p| w.place_xy(p)) else { continue };
         let best = s[lvl].iter().filter(|b| { let bb = &w.buildings[b]; (bb.students.len() as u32) < edu_cap(w, bb) && dist([bb.x, bb.y], hp) < w.bdef(bb).unwrap().radius * 1.2 }).min_by(|a, b| dist([w.buildings[a].x, w.buildings[a].y], hp).partial_cmp(&dist([w.buildings[b].x, w.buildings[b].y], hp)).unwrap()).cloned();
         let Some(b) = best else { continue };

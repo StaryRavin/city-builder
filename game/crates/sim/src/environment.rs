@@ -52,11 +52,11 @@ pub fn pollution(w: &mut World) { let n = N;
 pub fn happiness(w: &mut World) { let ids: Vec<Id> = w.citizens.keys().cloned().collect(); let price = w.econ.price_idx;
     for cid in ids { let c = &w.citizens[&cid]; if c.tourist { continue; } let Some(Place::B(h)) = c.home else { continue }; let Some(b) = w.buildings.get(&h) else { continue }; let k = idx(b.x, b.y); let t = &w.ter;
         let cv = &b.cov; let svc = (cv[0] + cv[2] + cv[3] + cv[4] + cv[5] + cv[6] + cv[8]) / 7.;
-        let mut x = 0.45 + svc * 0.25 + (cv[Cov::Park as usize] * 0.1);
+        let mut x = 0.55 + svc * 0.3 + (cv[Cov::Park as usize] * 0.1);
         if c.age >= 18. && c.age < 65. && c.school.is_none() { x += if c.job.is_some() { 0.1 } else { -0.15 }; }
         x -= t.apol[k] * 0.15 + t.noise[k] * 0.1 + t.gpol[k] * 0.1 + t.build[k] * 0.05;
         if !b.power { x -= 0.2; } if !b.water { x -= 0.25; } if !b.sewage { x -= 0.1; } if b.garbage > 80. { x -= 0.1; } if b.temp.is_some() { x -= 0.05; } if b.water_q < 0.7 { x -= 0.1; }
-        if let Some(hh) = w.households.get(&c.hh) { if hh.burden > 0.4 { x -= 0.1; } }
-        x -= (price - 1.) * 0.3; if w.policy(Policy::WaterSave, b.district) { x -= 0.02; } if b.level >= 3 { x += 0.05; }
+        if let Some(hh) = w.households.get(&c.hh) { if hh.burden > 0.45 { x -= 0.08; } }
+        x -= (price - 1.).max(0.) * 0.15; if w.policy(Policy::WaterSave, b.district) { x -= 0.02; } if b.level >= 3 { x += 0.05; }
         let health_d = -t.apol[k] * 0.002 - (1. - b.water_q) * 0.003 + cv[Cov::Health as usize] * 0.001;
         let c = w.citizens.get_mut(&cid).unwrap(); c.happy = clamp(c.happy * 0.9 + clamp(x, 0., 1.) * 0.1, 0., 1.); c.health = clamp(c.health + health_d, 0.05, 1.); } }
