@@ -1,6 +1,6 @@
 //! Градостроительный симулятор: окно Bevy, 3D-вид, ввод, панели egui поверх ядра `sim`.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-mod meshbuf; mod render; mod tools; mod ui;
+mod facade; mod meshbuf; mod render; mod tools; mod ui;
 use bevy::prelude::*;
 use bevy::input::mouse::{MouseMotion, MouseWheel};
 use bevy::window::PrimaryWindow;
@@ -34,7 +34,7 @@ impl Game { pub fn new(w: World) -> Self { Game { w, speed: 1, tool: Tool::Selec
 #[derive(Resource)]
 pub struct Cam { pub target: Vec3, pub yaw: f32, pub pitch: f32, pub dist: f32 }
 #[derive(Resource, Default)]
-pub struct Handles { pub ent: Vec<(&'static str, Entity, Handle<Mesh>)> }
+pub struct Handles { pub ent: Vec<(String, Entity, Handle<Mesh>)>, pub unlit: Vec<Handle<StandardMaterial>>, pub facades: Vec<Handle<StandardMaterial>> }
 #[derive(Component)] struct MainCam;
 #[derive(Component)] struct Sun;
 
@@ -45,10 +45,10 @@ fn main() {
     if let Ok(d) = std::env::var("CITYSIM_DAYS") { let d: f64 = d.parse().unwrap_or(0.); w.run_minutes(d * 1440., 6.); }
     load_mods(&mut w);
     App::new()
-        .insert_resource(ClearColor(Color::srgb(0.62, 0.74, 0.86)))
+        .insert_resource(ClearColor(Color::srgb_u8(223, 231, 234)))
         .add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(Window { title: "Город — градостроительный симулятор".into(), resolution: (1600., 900.).into(), ..default() }), ..default() }))
         .add_plugins(EguiPlugin)
-        .insert_resource(Game::new(w)).insert_resource(Cam { target: Vec3::new(1150., 20., 1150.), yaw: 0.7, pitch: 0.9, dist: 700. }).insert_resource(Handles::default())
+        .insert_resource(Game::new(w)).insert_resource(Cam { target: Vec3::new(1180., 20., 1170.), yaw: 2.2, pitch: 1.0, dist: 650. }).insert_resource(Handles::default())
         .add_systems(Startup, setup)
         .add_systems(Update, (sim_step, ui::ui_system, camera_input, tools::tools_system, rebuild_meshes, lighting, shot).chain())
         .run();
@@ -57,17 +57,28 @@ pub fn data_dir() -> std::path::PathBuf { std::env::current_exe().ok().and_then(
 fn load_mods(w: &mut World) { let dir = data_dir().join("mods"); if let Ok(rd) = std::fs::read_dir(&dir) { for e in rd.flatten() { if e.path().extension().is_some_and(|x| x == "json") {
     if let Ok(s) = std::fs::read_to_string(e.path()) { match sim::mods::apply_mod(w, &s) { Ok(m) => w.log(m), Err(e) => w.log(e) } } } } } }
 
-fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>, mut h: ResMut<Handles>) {
-    commands.spawn((Camera3d::default(), Transform::from_xyz(1500., 600., 1500.).looking_at(Vec3::new(1150., 0., 1150.), Vec3::Y), MainCam, DistanceFog { color: Color::srgba(0.62, 0.74, 0.86, 1.0), falloff: FogFalloff::Linear { start: 2500., end: 6000. }, ..default() }));
-    commands.spawn((DirectionalLight { illuminance: 9000., shadows_enabled: false, ..default() }, Transform::from_xyz(0., 1000., 0.).looking_at(Vec3::new(300., 0., 200.), Vec3::Y), Sun));
-    commands.insert_resource(AmbientLight { color: Color::WHITE, brightness: 400. });
-    let opaque = mats.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.92, cull_mode: None, double_sided: true, ..default() });
-    let trans = mats.add(StandardMaterial { base_color: Color::WHITE, alpha_mode: AlphaMode::Blend, perceptual_roughness: 0.3, cull_mode: None, double_sided: true, ..default() });
+fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>, mut h: ResMut<Handles>) {
+    commands.spawn((Camera3d::default(), Projection::Perspective(PerspectiveProjection { fov: 40f32.to_radians(), near: 1., far: 20000., ..default() }), Transform::from_xyz(1500., 600., 1500.).looking_at(Vec3::new(1150., 0., 1150.), Vec3::Y), MainCam,
+        DistanceFog { color: Color::srgb_u8(223, 231, 234), falloff: FogFalloff::Linear { start: 3000., end: 9000. }, ..default() }, Msaa::Sample4));
+    commands.spawn((DirectionalLight { illuminance: 6000., shadows_enabled: false, ..default() }, Transform::from_xyz(-400., 700., -250.).looking_at(Vec3::ZERO, Vec3::Y), Sun));
+    commands.insert_resource(AmbientLight { color: Color::srgb(1., 0.98, 0.94), brightness: 650. });
+    // плоское (земля, дороги, клетки, вода) — без освещения, цвета как на карте; дома, машины, деревья — со светом
+    let lit = mats.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 1.0, reflectance: 0.15, cull_mode: None, double_sided: true, ..default() });
+    let unlit = mats.add(StandardMaterial { base_color: Color::WHITE, unlit: true, cull_mode: None, double_sided: true, ..default() });
+    let unlit_t = mats.add(StandardMaterial { base_color: Color::WHITE, unlit: true, alpha_mode: AlphaMode::Blend, cull_mode: None, double_sided: true, ..default() });
+    let trans = mats.add(StandardMaterial { base_color: Color::WHITE, alpha_mode: AlphaMode::Blend, perceptual_roughness: 0.6, cull_mode: None, double_sided: true, ..default() });
     let glow = mats.add(StandardMaterial { base_color: Color::WHITE, unlit: true, cull_mode: None, double_sided: true, alpha_mode: AlphaMode::Blend, ..default() });
-    for (name, mat) in [("terrain", &opaque), ("water", &trans), ("roads", &opaque), ("lights", &glow), ("buildings", &opaque), ("windows", &glow), ("cells", &trans), ("vehicles", &opaque), ("people", &opaque), ("trees", &opaque), ("wind", &glow), ("precip", &trans), ("preview", &trans), ("select", &glow)] {
-        let mh = meshes.add(meshbuf::MB::default().mesh()); let e = commands.spawn((Mesh3d(mh.clone()), MeshMaterial3d(mat.clone()), Transform::default())).id(); h.ent.push((name, e, mh)); }
+    h.unlit = vec![unlit.clone(), unlit_t.clone()];
+    let mut spawn = |name: String, mat: Handle<StandardMaterial>, meshes: &mut Assets<Mesh>, h: &mut Handles, commands: &mut Commands| { let mh = meshes.add(meshbuf::MB::default().mesh()); let e = commands.spawn((Mesh3d(mh.clone()), MeshMaterial3d(mat), Transform::default())).id(); h.ent.push((name, e, mh)); };
+    for (name, mat) in [("terrain", &unlit), ("water", &unlit_t), ("roads", &unlit), ("cells", &unlit), ("lights", &glow), ("bld", &lit), ("vehicles", &lit), ("people", &lit), ("trees", &lit), ("wind", &glow), ("precip", &trans), ("preview", &trans), ("select", &glow)] {
+        spawn(name.into(), mat.clone(), &mut meshes, &mut h, &mut commands); }
+    // фасады: текстура окон и карта ночного свечения на каждый стиль
+    for (i, _) in facade::FSTYLES.iter().enumerate() { for kind in ["up", "base"] {
+        let (tex, lt) = if kind == "up" { (facade::tex_up(i, false), facade::tex_up(i, true)) } else { (facade::tex_base(i, false), facade::tex_base(i, true)) };
+        let m = mats.add(StandardMaterial { base_color: Color::WHITE, base_color_texture: Some(images.add(facade::image(tex))), emissive_texture: Some(images.add(facade::image(lt))), emissive: LinearRgba::BLACK, perceptual_roughness: 1.0, reflectance: 0.12, cull_mode: None, double_sided: true, ..default() });
+        h.facades.push(m.clone()); spawn(format!("{}{}", kind, i), m, &mut meshes, &mut h, &mut commands); } }
 }
-fn set_mesh(h: &Handles, meshes: &mut Assets<Mesh>, name: &str, mb: meshbuf::MB) { if let Some((_, _, mh)) = h.ent.iter().find(|x| x.0 == name) { if let Some(m) = meshes.get_mut(mh) { *m = mb.mesh(); } } }
+fn set_mesh(h: &Handles, meshes: &mut Assets<Mesh>, name: &str, mb: meshbuf::MB) { if let Some((_, _, mh)) = h.ent.iter().find(|x| x.0.as_str() == name) { if let Some(m) = meshes.get_mut(mh) { *m = mb.mesh(); } } }
 
 fn sim_step(mut g: ResMut<Game>, time: Res<Time>) { let dt = time.delta_secs(); if g.msg_t > 0. { g.msg_t -= dt as f64; }
     let rate = SPEEDS[g.speed].0; if rate <= 0. { return; } let game_sec = rate * dt.min(0.1); let step = if rate <= 300. { 2. } else if rate <= 1800. { 5. } else { 8. };
@@ -107,7 +118,7 @@ fn rebuild_meshes(mut g: ResMut<Game>, mut meshes: ResMut<Assets<Mesh>>, h: Res<
     if tk != g.last_ter { g.last_ter = tk; set_mesh(&h, &mut meshes, "terrain", render::terrain_mesh(&g.w, g.ov, season, snow)); set_mesh(&h, &mut meshes, "trees", render::trees_mesh(&g.w, season, snow)); }
     if g.dirty_static || now - g.last_static > 0.7 || night != g.lights_on { g.dirty_static = false; g.last_static = now; g.lights_on = night;
         let (r, l) = render::roads_mesh(&g.w, g.ov, g.show_tunnels, night); set_mesh(&h, &mut meshes, "roads", r); set_mesh(&h, &mut meshes, "lights", l);
-        let (b, win) = render::buildings_mesh(&g.w, g.ov, night); set_mesh(&h, &mut meshes, "buildings", b); set_mesh(&h, &mut meshes, "windows", win);
+        let bm = render::buildings_mesh(&g.w, g.ov); set_mesh(&h, &mut meshes, "bld", bm.plain); for (i, m) in bm.up.into_iter().enumerate() { set_mesh(&h, &mut meshes, &format!("up{}", i), m); } for (i, m) in bm.base.into_iter().enumerate() { set_mesh(&h, &mut meshes, &format!("base{}", i), m); }
         set_mesh(&h, &mut meshes, "water", render::water_mesh(&g.w));
         let show_cells = g.tool == Tool::Zone || g.ov == Overlay::Zones; set_mesh(&h, &mut meshes, "cells", if show_cells { render::cells_mesh(&g.w) } else { meshbuf::MB::default() });
         set_mesh(&h, &mut meshes, "wind", if g.ov == Overlay::Wind { render::wind_mesh(&g.w) } else { meshbuf::MB::default() }); }
@@ -116,16 +127,18 @@ fn rebuild_meshes(mut g: ResMut<Game>, mut meshes: ResMut<Assets<Mesh>>, h: Res<
     set_mesh(&h, &mut meshes, "precip", render::precipitation_mesh(&g.w, [cam.target.x, cam.target.z], now as f32));
     let pv = tools::preview_mesh(&g); set_mesh(&h, &mut meshes, "preview", pv); let sm = tools::selection_mesh(&g); set_mesh(&h, &mut meshes, "select", sm);
 }
-fn lighting(g: Res<Game>, mut sun: Query<(&mut DirectionalLight, &mut Transform), With<Sun>>, mut amb: ResMut<AmbientLight>, mut clear: ResMut<ClearColor>, mut fog: Query<&mut DistanceFog>) {
-    let e = &g.w.env; let h = (g.w.minute_of_day() / 60.) as f32; let dl = e.daylight; let ang = (h - 6.) / 12. * std::f32::consts::PI;
-    if let Ok((mut l, mut t)) = sun.get_single_mut() { l.illuminance = 1500. + dl * 11000.; let dusk = (1. - (ang.sin()).abs()).powi(2) * dl; l.color = Color::srgb(1., 1. - dusk * 0.35, 1. - dusk * 0.6);
-        let dir = Vec3::new(ang.cos(), ang.sin().max(0.15), 0.4).normalize(); *t = Transform::from_translation(dir * 1000.).looking_at(Vec3::ZERO, Vec3::Y); }
-    amb.brightness = 150. + dl * 450.; amb.color = if dl < 0.3 { Color::srgb(0.6, 0.65, 1.) } else { Color::WHITE };
+fn lighting(g: Res<Game>, mut sun: Query<(&mut DirectionalLight, &mut Transform), With<Sun>>, mut amb: ResMut<AmbientLight>, mut clear: ResMut<ClearColor>, mut fog: Query<&mut DistanceFog>, h: Res<Handles>, mut mats: ResMut<Assets<StandardMaterial>>) {
+    let e = &g.w.env; let h_ = (g.w.minute_of_day() / 60.) as f32; let dl = e.daylight; let ang = (h_ - 6.) / 12. * std::f32::consts::PI;
+    if let Ok((mut l, mut t)) = sun.get_single_mut() { l.illuminance = 1000. + dl * 9000.; let dusk = (1. - ang.sin().abs()).powi(2) * dl; l.color = Color::srgb(1., 1. - dusk * 0.3, 1. - dusk * 0.55);
+        let dir = Vec3::new(-0.55 * ang.cos() - 0.3, ang.sin().max(0.25) * 1.2, -0.35).normalize(); *t = Transform::from_translation(dir * 1000.).looking_at(Vec3::ZERO, Vec3::Y); }
+    amb.brightness = 150. + dl * 1050.; amb.color = if dl < 0.3 { Color::srgb(0.62, 0.68, 1.) } else { Color::srgb(1., 0.98, 0.94) };
     let cloudy = matches!(e.weather, sim::model::Weather::Cloudy | sim::model::Weather::Rain | sim::model::Weather::Storm | sim::model::Weather::Snow);
-    let sky = Vec3::new(0.62, 0.74, 0.86).lerp(Vec3::new(0.05, 0.07, 0.15), 1. - dl).lerp(Vec3::new(0.55, 0.57, 0.6), if cloudy { 0.5 * dl } else { 0. });
-    clear.0 = Color::srgb(sky.x, sky.y, sky.z); if let Ok(mut f) = fog.get_single_mut() { f.color = Color::srgba(sky.x, sky.y, sky.z, 1.); }
+    let day = Vec3::new(223., 231., 234.) / 255.; let sky = day.lerp(Vec3::new(0.06, 0.08, 0.16), 1. - dl).lerp(Vec3::new(0.7, 0.72, 0.74), if cloudy { 0.35 * dl } else { 0. });
+    clear.0 = Color::srgb(sky.x, sky.y, sky.z); if let Ok(mut f) = fog.get_single_mut() { f.color = Color::srgb(sky.x, sky.y, sky.z); }
+    // плоское без освещения темнеет к ночи вручную; окна светятся ночью
+    let k = 0.25 + 0.75 * dl * if cloudy { 0.95 } else { 1. }; for m in &h.unlit { if let Some(mm) = mats.get_mut(m) { let c = Color::srgb(k, k, k * (if dl < 0.3 { 1.15 } else { 1. })); if mm.base_color != c { mm.base_color = c; } } }
+    let glow = ((0.35 - dl) / 0.35).clamp(0., 1.) * 1.6; for m in &h.facades { if let Some(mm) = mats.get_mut(m) { let e2 = LinearRgba::rgb(glow, glow * 0.9, glow * 0.7); if mm.emissive != e2 { mm.emissive = e2; } } }
 }
-
 /// автоскриншот для проверки (CITYSIM_SHOT=файл.png, CITYSIM_CAM=x,z,dist,pitch,yaw, CITYSIM_HOUR, CITYSIM_OV)
 fn shot(mut commands: Commands, mut n: Local<u32>, mut exit: EventWriter<AppExit>, mut cam: ResMut<Cam>, mut g: ResMut<Game>) {
     let Ok(path) = std::env::var("CITYSIM_SHOT") else { return }; *n += 1;
@@ -134,7 +147,6 @@ fn shot(mut commands: Commands, mut n: Local<u32>, mut exit: EventWriter<AppExit
         if let Ok(o) = std::env::var("CITYSIM_OV") { if let Some((ov, _)) = render::OVERLAYS.iter().find(|x| x.1.contains(o.as_str())) { g.ov = *ov; } }
         if let Ok(t) = std::env::var("CITYSIM_TOOL") { g.tool = match t.as_str() { "zone" => Tool::Zone, "road" => Tool::Road, "build" => Tool::Build, _ => Tool::Select }; }
         if let Ok(wn) = std::env::var("CITYSIM_WIN") { g.win = match wn.as_str() { "budget" => Win::Budget, "stats" => Win::Stats, "transit" => Win::Transit, "projects" => Win::Projects, "districts" => Win::Districts, "editor" => Win::Editor, _ => Win::None }; }
-        if let Ok(sel) = std::env::var("CITYSIM_SELB") { let k: usize = sel.parse().unwrap_or(0); if let Some(b) = g.w.buildings.values().filter(|b| b.zone.is_some() && b.open()).nth(k) { g.sel = Sel::Building(b.id); } }
         g.speed = std::env::var("CITYSIM_SPEED").ok().and_then(|s| s.parse().ok()).unwrap_or(0); }
     if *n == 40 { if std::env::var("CITYSIM_XSHOT").is_ok() { let _ = std::process::Command::new("import").args(["-window", "root", &path]).status(); } else { commands.spawn(bevy::render::view::screenshot::Screenshot::primary_window()).observe(bevy::render::view::screenshot::save_to_disk(path)); } }
     if *n == 60 { exit.send(AppExit::Success); } }

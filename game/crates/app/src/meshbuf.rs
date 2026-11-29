@@ -4,14 +4,19 @@ use bevy::render::mesh::{Indices, PrimitiveTopology};
 use bevy::render::render_asset::RenderAssetUsages;
 
 #[derive(Default)]
-pub struct MB { pub pos: Vec<[f32; 3]>, pub nor: Vec<[f32; 3]>, pub col: Vec<[f32; 4]>, pub idx: Vec<u32> }
+pub struct MB { pub pos: Vec<[f32; 3]>, pub nor: Vec<[f32; 3]>, pub col: Vec<[f32; 4]>, pub uv: Vec<[f32; 2]>, pub idx: Vec<u32> }
 pub fn rgb(c: [u8; 3]) -> [f32; 4] { [srgb(c[0]), srgb(c[1]), srgb(c[2]), 1.] }
 pub fn rgba(c: [u8; 3], a: f32) -> [f32; 4] { [srgb(c[0]), srgb(c[1]), srgb(c[2]), a] }
 fn srgb(v: u8) -> f32 { let c = v as f32 / 255.; if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) } }
 pub fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] { [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t] }
 pub fn shade(c: [f32; 4], k: f32) -> [f32; 4] { [c[0] * k, c[1] * k, c[2] * k, c[3]] }
 impl MB {
-    pub fn v(&mut self, p: [f32; 3], n: [f32; 3], c: [f32; 4]) -> u32 { self.pos.push(p); self.nor.push(n); self.col.push(c); (self.pos.len() - 1) as u32 }
+    pub fn v(&mut self, p: [f32; 3], n: [f32; 3], c: [f32; 4]) -> u32 { self.pos.push(p); self.nor.push(n); self.col.push(c); self.uv.push([0., 0.]); (self.pos.len() - 1) as u32 }
+    /// стена с текстурой: a, b — низ (x, z), высоты y0..y1, нормаль n (в плане), u1 — повторов по ширине, v0..v1 — по высоте
+    pub fn wall_uv(&mut self, a: [f32; 2], b: [f32; 2], y0: f32, y1: f32, n: [f32; 2], u1: f32, v0: f32, v1: f32, col: [f32; 4]) {
+        let nn = [n[0], 0., n[1]]; let i = self.pos.len() as u32;
+        for (p, uv) in [([a[0], y0, a[1]], [0., v1]), ([b[0], y0, b[1]], [u1, v1]), ([b[0], y1, b[1]], [u1, v0]), ([a[0], y1, a[1]], [0., v0])] { self.pos.push(p); self.nor.push(nn); self.col.push(col); self.uv.push(uv); }
+        self.idx.extend([i, i + 1, i + 2, i, i + 2, i + 3]); }
     /// четырёхугольник a b c d (против часовой, смотрит по нормали)
     pub fn quad(&mut self, a: [f32; 3], b: [f32; 3], c: [f32; 3], d: [f32; 3], col: [f32; 4]) {
         let u = Vec3::from(b) - Vec3::from(a); let v = Vec3::from(d) - Vec3::from(a); let mut n = u.cross(v).normalize_or_zero(); if n.y < -0.01 { n = -n; }
@@ -37,5 +42,5 @@ impl MB {
     pub fn disc(&mut self, c: [f32; 3], r: f32, col: [f32; 4]) { let n = 10; for i in 0..n { let a0 = i as f32 / n as f32 * std::f32::consts::TAU; let a1 = (i + 1) as f32 / n as f32 * std::f32::consts::TAU;
         self.tri(c, [c[0] + a0.cos() * r, c[1], c[2] + a0.sin() * r], [c[0] + a1.cos() * r, c[1], c[2] + a1.sin() * r], col); } }
     pub fn mesh(self) -> Mesh { let mut m = Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default());
-        m.insert_attribute(Mesh::ATTRIBUTE_POSITION, self.pos); m.insert_attribute(Mesh::ATTRIBUTE_NORMAL, self.nor); m.insert_attribute(Mesh::ATTRIBUTE_COLOR, self.col); m.insert_indices(Indices::U32(self.idx)); m }
+        m.insert_attribute(Mesh::ATTRIBUTE_POSITION, self.pos); m.insert_attribute(Mesh::ATTRIBUTE_NORMAL, self.nor); m.insert_attribute(Mesh::ATTRIBUTE_COLOR, self.col); m.insert_attribute(Mesh::ATTRIBUTE_UV_0, self.uv); m.insert_indices(Indices::U32(self.idx)); m }
 }
