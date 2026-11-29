@@ -1,0 +1,21 @@
+//! Ядро градостроительного симулятора: чистая детерминированная симуляция без графики.
+pub mod util;
+pub mod defs;
+pub mod model;
+pub mod terrain;
+pub mod world;
+pub mod roads;
+pub mod construction;
+pub mod zoning;
+pub mod population;
+pub mod trips;
+pub mod traffic;
+pub mod transit;
+pub mod utilities;
+pub mod services;
+pub mod economy;
+pub mod environment;
+pub mod progression;
+pub mod scenario;
+pub mod mods;
+pub use world::World;

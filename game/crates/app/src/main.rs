@@ -1,0 +1,140 @@
+//! Градостроительный симулятор: окно Bevy, 3D-вид, ввод, панели egui поверх ядра `sim`.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod meshbuf; mod render; mod tools; mod ui;
+use bevy::prelude::*;
+use bevy::input::mouse::{MouseMotion, MouseWheel};
+use bevy::window::PrimaryWindow;
+use bevy_egui::{EguiContexts, EguiPlugin};
+use render::Overlay;
+use sim::defs::*;
+use sim::util::*;
+use sim::World;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Sel { None, Building(Id), Seg(Id), Node(Id), Vehicle(Id), Citizen(Id) }
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Tool { Select, Road, Upgrade, Zone, Build, Demolish, Stop, District, Terrain, Tile }
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum RoadMode { Straight, Curve, Free, Grid, Parallel, Roundabout, Interchange }
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Win { None, Budget, Policies, Districts, Transit, Map, Editor, Settings, Help, Stats, Projects }
+
+#[derive(Resource)]
+pub struct Game { pub w: World, pub speed: usize, pub tool: Tool, pub ov: Overlay, pub sel: Sel, pub msg: String, pub msg_t: f64,
+    pub road: RoadType, pub road_mode: RoadMode, pub elev: f32, pub snap_angle: bool, pub snap_len: bool, pub snap_grid: bool, pub pts: Vec<[f32; 2]>,
+    pub zone: Option<Zone>, pub brush_r: f32, pub zone_rect: bool, pub bdef: String, pub rot: f32, pub upgrade: Option<Upgrade>, pub up_remove: bool, pub up_type: Option<RoadType>,
+    pub line_edit: Option<Id>, pub line_mode: Mode, pub district: u16, pub brush: sim::terrain::Brush, pub brush_str: f32, pub cursor: Option<[f32; 3]>, pub follow: bool, pub show_tunnels: bool,
+    pub win: Win, pub dirty_static: bool, pub last_static: f64, pub last_ter: (u64, u8, i32, usize, u64), pub drag_from: Option<[f32; 2]>, pub block: f32, pub gap: f32, pub slope_from: Option<[f32; 3]>,
+    pub editor_text: String, pub last_auto_signal: u64, pub lights_on: bool, pub stop_mode: Mode }
+impl Game { pub fn new(w: World) -> Self { Game { w, speed: 1, tool: Tool::Select, ov: Overlay::None, sel: Sel::None, msg: String::new(), msg_t: 0., road: RoadType::Dirt, road_mode: RoadMode::Straight, elev: 0.,
+    snap_angle: true, snap_len: false, snap_grid: false, pts: vec![], zone: Some(Zone::ResLow), brush_r: 24., zone_rect: false, bdef: "substation".into(), rot: 0., upgrade: Some(Upgrade::Trees), up_remove: false, up_type: None,
+    line_edit: None, line_mode: Mode::Bus, district: 0, brush: sim::terrain::Brush::Raise, brush_str: 2., cursor: None, follow: false, show_tunnels: false, win: Win::None, dirty_static: true, last_static: -1., last_ter: (u64::MAX, 9, -1, 99, 0), drag_from: None,
+    block: 96., gap: 24., slope_from: None, editor_text: String::new(), last_auto_signal: 0, lights_on: false, stop_mode: Mode::Bus } }
+    pub fn say(&mut self, s: impl Into<String>) { self.msg = s.into(); self.msg_t = 6.; } }
+#[derive(Resource)]
+pub struct Cam { pub target: Vec3, pub yaw: f32, pub pitch: f32, pub dist: f32 }
+#[derive(Resource, Default)]
+pub struct Handles { pub ent: Vec<(&'static str, Entity, Handle<Mesh>)> }
+#[derive(Component)] struct MainCam;
+#[derive(Component)] struct Sun;
+
+pub const SPEEDS: [(f32, &str); 6] = [(0., "Пауза"), (60., "×1 (1 мин/с)"), (300., "×2 (5 мин/с)"), (1800., "×3 (30 мин/с)"), (7200., "×4 (2 ч/с)"), (21600., "×5 (6 ч/с)")];
+
+fn main() {
+    let mut w = if std::env::var("CITYSIM_DEMO").is_ok() { sim::scenario::demo_city(3) } else { sim::scenario::new_game(7) };
+    if let Ok(d) = std::env::var("CITYSIM_DAYS") { let d: f64 = d.parse().unwrap_or(0.); w.run_minutes(d * 1440., 6.); }
+    load_mods(&mut w);
+    App::new()
+        .insert_resource(ClearColor(Color::srgb(0.62, 0.74, 0.86)))
+        .add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(Window { title: "Город — градостроительный симулятор".into(), resolution: (1600., 900.).into(), ..default() }), ..default() }))
+        .add_plugins(EguiPlugin)
+        .insert_resource(Game::new(w)).insert_resource(Cam { target: Vec3::new(1150., 20., 1150.), yaw: 0.7, pitch: 0.9, dist: 700. }).insert_resource(Handles::default())
+        .add_systems(Startup, setup)
+        .add_systems(Update, (sim_step, ui::ui_system, camera_input, tools::tools_system, rebuild_meshes, lighting, shot).chain())
+        .run();
+}
+pub fn data_dir() -> std::path::PathBuf { std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_else(|| ".".into()) }
+fn load_mods(w: &mut World) { let dir = data_dir().join("mods"); if let Ok(rd) = std::fs::read_dir(&dir) { for e in rd.flatten() { if e.path().extension().is_some_and(|x| x == "json") {
+    if let Ok(s) = std::fs::read_to_string(e.path()) { match sim::mods::apply_mod(w, &s) { Ok(m) => w.log(m), Err(e) => w.log(e) } } } } } }
+
+fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut mats: ResMut<Assets<StandardMaterial>>, mut h: ResMut<Handles>) {
+    commands.spawn((Camera3d::default(), Transform::from_xyz(1500., 600., 1500.).looking_at(Vec3::new(1150., 0., 1150.), Vec3::Y), MainCam, DistanceFog { color: Color::srgba(0.62, 0.74, 0.86, 1.0), falloff: FogFalloff::Linear { start: 2500., end: 6000. }, ..default() }));
+    commands.spawn((DirectionalLight { illuminance: 9000., shadows_enabled: false, ..default() }, Transform::from_xyz(0., 1000., 0.).looking_at(Vec3::new(300., 0., 200.), Vec3::Y), Sun));
+    commands.insert_resource(AmbientLight { color: Color::WHITE, brightness: 400. });
+    let opaque = mats.add(StandardMaterial { base_color: Color::WHITE, perceptual_roughness: 0.92, cull_mode: None, double_sided: true, ..default() });
+    let trans = mats.add(StandardMaterial { base_color: Color::WHITE, alpha_mode: AlphaMode::Blend, perceptual_roughness: 0.3, cull_mode: None, double_sided: true, ..default() });
+    let glow = mats.add(StandardMaterial { base_color: Color::WHITE, unlit: true, cull_mode: None, double_sided: true, alpha_mode: AlphaMode::Blend, ..default() });
+    for (name, mat) in [("terrain", &opaque), ("water", &trans), ("roads", &opaque), ("lights", &glow), ("buildings", &opaque), ("windows", &glow), ("cells", &trans), ("vehicles", &opaque), ("people", &opaque), ("trees", &opaque), ("wind", &glow), ("precip", &trans), ("preview", &trans), ("select", &glow)] {
+        let mh = meshes.add(meshbuf::MB::default().mesh()); let e = commands.spawn((Mesh3d(mh.clone()), MeshMaterial3d(mat.clone()), Transform::default())).id(); h.ent.push((name, e, mh)); }
+}
+fn set_mesh(h: &Handles, meshes: &mut Assets<Mesh>, name: &str, mb: meshbuf::MB) { if let Some((_, _, mh)) = h.ent.iter().find(|x| x.0 == name) { if let Some(m) = meshes.get_mut(mh) { *m = mb.mesh(); } } }
+
+fn sim_step(mut g: ResMut<Game>, time: Res<Time>) { let dt = time.delta_secs(); if g.msg_t > 0. { g.msg_t -= dt as f64; }
+    let rate = SPEEDS[g.speed].0; if rate <= 0. { return; } let game_sec = rate * dt.min(0.1); let step = if rate <= 300. { 2. } else if rate <= 1800. { 5. } else { 8. };
+    let n = (game_sec / step).ceil() as usize; let t0 = std::time::Instant::now();
+    for _ in 0..n { g.w.step(step); if t0.elapsed().as_millis() > 22 { break; } }
+    if g.w.topo_ver != g.last_auto_signal { let tv = g.w.topo_ver; g.last_auto_signal = tv; sim::traffic::auto_signals(&mut g.w); }
+}
+fn camera_input(mut cam: ResMut<Cam>, keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput<MouseButton>>, mut wheel: EventReader<MouseWheel>, mut motion: EventReader<MouseMotion>, time: Res<Time>, mut contexts: EguiContexts,
+    mut q: Query<&mut Transform, With<MainCam>>, g: Res<Game>) {
+    let over_ui = contexts.ctx_mut().wants_pointer_input() || contexts.ctx_mut().is_pointer_over_area(); let kb = contexts.ctx_mut().wants_keyboard_input();
+    let dt = time.delta_secs(); let fwd = Vec3::new(cam.yaw.cos(), 0., cam.yaw.sin()); let right = Vec3::new(-fwd.z, 0., fwd.x); let sp = cam.dist * 1.2 * dt;
+    if !kb { if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) { cam.target -= fwd * sp; } if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) { cam.target += fwd * sp; }
+        if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) { cam.target += right * sp; } if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) { cam.target -= right * sp; }
+        if keys.pressed(KeyCode::KeyQ) { cam.yaw -= dt * 1.5; } if keys.pressed(KeyCode::KeyE) { cam.yaw += dt * 1.5; } if keys.pressed(KeyCode::KeyR) { cam.pitch = (cam.pitch + dt).min(1.45); } if keys.pressed(KeyCode::KeyF) { cam.pitch = (cam.pitch - dt).max(0.2); } }
+    for e in wheel.read() { if !over_ui { cam.dist = (cam.dist * (1. - e.y * 0.1)).clamp(40., 4500.); } }
+    for m in motion.read() { if over_ui { continue; } if mouse.pressed(MouseButton::Right) { cam.yaw += m.delta.x * 0.005; cam.pitch = (cam.pitch + m.delta.y * 0.004).clamp(0.2, 1.45); }
+        if mouse.pressed(MouseButton::Middle) { let k = cam.dist * 0.0015; cam.target += right * m.delta.x * k; cam.target += fwd * m.delta.y * k; } }
+    // следить за выбранной машиной/жителем
+    if g.follow { let p = match g.sel { Sel::Vehicle(v) => g.w.vehicles.get(&v).and_then(|v| sim::traffic::vehicle_pos(&g.w, v)).map(|p| [p.0, p.1]), Sel::Citizen(c) => g.w.citizens.get(&c).and_then(|c| sim::trips::citizen_pos(&g.w, c)).map(|p| p.0), _ => None };
+        if let Some(p) = p { cam.target.x += (p[0] - cam.target.x) * 0.2; cam.target.z += (p[1] - cam.target.z) * 0.2; } }
+    cam.target.x = cam.target.x.clamp(0., MAP); cam.target.z = cam.target.z.clamp(0., MAP); cam.target.y = g.w.ter.ground(cam.target.x, cam.target.z);
+    let off = Vec3::new(cam.yaw.cos() * cam.pitch.cos(), cam.pitch.sin(), cam.yaw.sin() * cam.pitch.cos()) * cam.dist;
+    if let Ok(mut t) = q.get_single_mut() { *t = Transform::from_translation(cam.target + off).looking_at(cam.target, Vec3::Y); }
+}
+/// луч из курсора в рельеф
+pub fn pick(w: &World, windows: &Query<&Window, With<PrimaryWindow>>, cams: &Query<(&Camera, &GlobalTransform), With<MainCam>>) -> Option<[f32; 3]> {
+    let win = windows.get_single().ok()?; let cp = win.cursor_position()?; let (cam, gt) = cams.get_single().ok()?; let ray = cam.viewport_to_world(gt, cp).ok()?;
+    let (o, d) = (ray.origin, *ray.direction); let mut t = 0.; let mut prev = o;
+    for _ in 0..3000 { let p = o + d * t; let g = w.ter.ground(p.x, p.z) + w.ter.water(p.x, p.z);
+        if p.y <= g { // уточнение
+            let (mut a, mut b) = (prev, p); for _ in 0..12 { let m = (a + b) / 2.; if m.y <= w.ter.ground(m.x, m.z) + w.ter.water(m.x, m.z) { b = m; } else { a = m; } } return Some([b.x, b.z, b.y]); }
+        prev = p; t += 3. + t * 0.004; if t > 12000. { break; } }
+    None }
+fn rebuild_meshes(mut g: ResMut<Game>, mut meshes: ResMut<Assets<Mesh>>, h: Res<Handles>, time: Res<Time>, cam: Res<Cam>) {
+    let now = time.elapsed_secs_f64(); let night = g.w.env.daylight < 0.25; let season = g.w.env.season; let snow = g.w.env.snow_cover;
+    let tk = (g.w.ter.ver, season, (snow * 10.) as i32, g.ov as usize, if matches!(g.ov, Overlay::None | Overlay::Districts | Overlay::Resources | Overlay::Groundwater) { 0 } else { (now / 3.) as u64 });
+    if tk != g.last_ter { g.last_ter = tk; set_mesh(&h, &mut meshes, "terrain", render::terrain_mesh(&g.w, g.ov, season, snow)); set_mesh(&h, &mut meshes, "trees", render::trees_mesh(&g.w, season, snow)); }
+    if g.dirty_static || now - g.last_static > 0.7 || night != g.lights_on { g.dirty_static = false; g.last_static = now; g.lights_on = night;
+        let (r, l) = render::roads_mesh(&g.w, g.ov, g.show_tunnels, night); set_mesh(&h, &mut meshes, "roads", r); set_mesh(&h, &mut meshes, "lights", l);
+        let (b, win) = render::buildings_mesh(&g.w, g.ov, night); set_mesh(&h, &mut meshes, "buildings", b); set_mesh(&h, &mut meshes, "windows", win);
+        set_mesh(&h, &mut meshes, "water", render::water_mesh(&g.w));
+        let show_cells = g.tool == Tool::Zone || g.ov == Overlay::Zones; set_mesh(&h, &mut meshes, "cells", if show_cells { render::cells_mesh(&g.w) } else { meshbuf::MB::default() });
+        set_mesh(&h, &mut meshes, "wind", if g.ov == Overlay::Wind { render::wind_mesh(&g.w) } else { meshbuf::MB::default() }); }
+    let blink = (now * 4.) as i64 % 2 == 0; let selv = if let Sel::Vehicle(v) = g.sel { Some(v) } else { None }; let selc = if let Sel::Citizen(c) = g.sel { Some(c) } else { None };
+    set_mesh(&h, &mut meshes, "vehicles", render::vehicles_mesh(&g.w, blink, selv)); set_mesh(&h, &mut meshes, "people", render::people_mesh(&g.w, selc));
+    set_mesh(&h, &mut meshes, "precip", render::precipitation_mesh(&g.w, [cam.target.x, cam.target.z], now as f32));
+    let pv = tools::preview_mesh(&g); set_mesh(&h, &mut meshes, "preview", pv); let sm = tools::selection_mesh(&g); set_mesh(&h, &mut meshes, "select", sm);
+}
+fn lighting(g: Res<Game>, mut sun: Query<(&mut DirectionalLight, &mut Transform), With<Sun>>, mut amb: ResMut<AmbientLight>, mut clear: ResMut<ClearColor>, mut fog: Query<&mut DistanceFog>) {
+    let e = &g.w.env; let h = (g.w.minute_of_day() / 60.) as f32; let dl = e.daylight; let ang = (h - 6.) / 12. * std::f32::consts::PI;
+    if let Ok((mut l, mut t)) = sun.get_single_mut() { l.illuminance = 1500. + dl * 11000.; let dusk = (1. - (ang.sin()).abs()).powi(2) * dl; l.color = Color::srgb(1., 1. - dusk * 0.35, 1. - dusk * 0.6);
+        let dir = Vec3::new(ang.cos(), ang.sin().max(0.15), 0.4).normalize(); *t = Transform::from_translation(dir * 1000.).looking_at(Vec3::ZERO, Vec3::Y); }
+    amb.brightness = 150. + dl * 450.; amb.color = if dl < 0.3 { Color::srgb(0.6, 0.65, 1.) } else { Color::WHITE };
+    let cloudy = matches!(e.weather, sim::model::Weather::Cloudy | sim::model::Weather::Rain | sim::model::Weather::Storm | sim::model::Weather::Snow);
+    let sky = Vec3::new(0.62, 0.74, 0.86).lerp(Vec3::new(0.05, 0.07, 0.15), 1. - dl).lerp(Vec3::new(0.55, 0.57, 0.6), if cloudy { 0.5 * dl } else { 0. });
+    clear.0 = Color::srgb(sky.x, sky.y, sky.z); if let Ok(mut f) = fog.get_single_mut() { f.color = Color::srgba(sky.x, sky.y, sky.z, 1.); }
+}
+
+/// автоскриншот для проверки (CITYSIM_SHOT=файл.png, CITYSIM_CAM=x,z,dist,pitch,yaw, CITYSIM_HOUR, CITYSIM_OV)
+fn shot(mut commands: Commands, mut n: Local<u32>, mut exit: EventWriter<AppExit>, mut cam: ResMut<Cam>, mut g: ResMut<Game>) {
+    let Ok(path) = std::env::var("CITYSIM_SHOT") else { return }; *n += 1;
+    if *n == 1 { if let Ok(c) = std::env::var("CITYSIM_CAM") { let v: Vec<f32> = c.split(',').filter_map(|x| x.parse().ok()).collect(); if v.len() >= 5 { cam.target.x = v[0]; cam.target.z = v[1]; cam.dist = v[2]; cam.pitch = v[3]; cam.yaw = v[4]; } }
+        if let Ok(h) = std::env::var("CITYSIM_HOUR") { let h: f64 = h.parse().unwrap_or(12.); let d = g.w.day() as f64; g.w.time = d * 1440. + h * 60.; g.w.env.daylight = sim::environment::daylight(g.w.doy() as f64, h); }
+        if let Ok(o) = std::env::var("CITYSIM_OV") { if let Some((ov, _)) = render::OVERLAYS.iter().find(|x| x.1.contains(o.as_str())) { g.ov = *ov; } }
+        if let Ok(t) = std::env::var("CITYSIM_TOOL") { g.tool = match t.as_str() { "zone" => Tool::Zone, "road" => Tool::Road, "build" => Tool::Build, _ => Tool::Select }; }
+        if let Ok(wn) = std::env::var("CITYSIM_WIN") { g.win = match wn.as_str() { "budget" => Win::Budget, "stats" => Win::Stats, "transit" => Win::Transit, "projects" => Win::Projects, "districts" => Win::Districts, "editor" => Win::Editor, _ => Win::None }; }
+        if let Ok(sel) = std::env::var("CITYSIM_SELB") { let k: usize = sel.parse().unwrap_or(0); if let Some(b) = g.w.buildings.values().filter(|b| b.zone.is_some() && b.open()).nth(k) { g.sel = Sel::Building(b.id); } }
+        g.speed = std::env::var("CITYSIM_SPEED").ok().and_then(|s| s.parse().ok()).unwrap_or(0); }
+    if *n == 40 { if std::env::var("CITYSIM_XSHOT").is_ok() { let _ = std::process::Command::new("import").args(["-window", "root", &path]).status(); } else { commands.spawn(bevy::render::view::screenshot::Screenshot::primary_window()).observe(bevy::render::view::screenshot::save_to_disk(path)); } }
+    if *n == 60 { exit.send(AppExit::Success); } }

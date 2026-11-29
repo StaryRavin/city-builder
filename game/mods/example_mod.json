@@ -1,0 +1,10 @@
+{
+  "name": "Пример мода: рынок и ветропарк",
+  "author": "city-builder",
+  "buildings": [
+    { "id": "farmers_market", "name": "Фермерский рынок", "cat": "Park", "size": [32, 24], "cost": 25000, "upkeep": 60, "days": 30,
+      "jobs": 12, "floors": 1, "mat": "Wood", "leisure": 3, "radius": 600, "lv": 0.1, "tourism": 2 },
+    { "id": "windfarm", "name": "Ветропарк", "cat": "Power", "size": [48, 48], "cost": 220000, "upkeep": 600, "days": 120,
+      "jobs": 6, "floors": 10, "mat": "Steel", "power": 30, "wind": true, "noise": 1.5 }
+  ]
+}
