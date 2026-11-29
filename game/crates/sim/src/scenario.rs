@@ -3,6 +3,7 @@
 use crate::defs::*;
 use crate::model::*;
 use crate::roads::*;
+use crate::util::Id;
 use crate::world::World;
 
 pub fn new_game(seed: u64) -> World { let mut w = World::new(seed, false);
@@ -36,4 +37,8 @@ pub fn demo_city(seed: u64) -> World { let mut w = new_game(seed); w.settings.un
     let _ = wr; let _ = crate::zoning::place_building(&mut w, "pump", 900. - 20., ry - 30., 0., true);
     let ry2 = crate::terrain::river_y(1300.); road_xy(&mut w, [1180., 1200.], [1300., ry2 - 60.], RoadType::Street2, st);
     let _ = crate::zoning::place_building(&mut w, "outlet", 1300. + 20., ry2 - 30., 0., true);
-    crate::traffic::auto_signals(&mut w); crate::zoning::rebuild_cells(&mut w); ensure_graph(&mut w); w.topo_ver += 1; w }
+    crate::traffic::auto_signals(&mut w); crate::zoning::rebuild_cells(&mut w); ensure_graph(&mut w); w.topo_ver += 1;
+    // первая очередь домов уже построена и заселена — чтобы демо было живым с первой минуты
+    w.demand = Demand { res: 1., com: 0.6, ind: 0.6, off: 0.3, move_in: 1. }; for _ in 0..3 { crate::zoning::zoning_tick(&mut w); }
+    let ids: Vec<Id> = w.projects.keys().cloned().collect(); for p in ids { crate::construction::complete_now(&mut w, p); } ensure_graph(&mut w);
+    for _ in 0..2 { crate::population::population_daily(&mut w); } crate::construction::crew_pool(&mut w); w }
