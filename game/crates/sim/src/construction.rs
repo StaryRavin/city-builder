@@ -116,6 +116,9 @@ fn crew_origin(w: &World, c: &Crew) -> Option<Loc> { match c.src {
     CrewSrc::Depot(id) => w.buildings.get(&id).and_then(|b| b.seg.map(|s| Loc { seg: s, t: b.t })), CrewSrc::Contractor => outside_road(w),
     CrewSrc::Private => w.buildings.values().find(|b| b.zone == Some(Zone::Ind) && b.open()).and_then(|b| b.seg.map(|s| Loc { seg: s, t: b.t })).or_else(|| outside_road(w)) } }
 pub fn outside_road(w: &World) -> Option<Loc> { w.outside.iter().filter(|o| o.mode == OutMode::Road).find_map(|o| w.place_loc(Place::Out(o.id))) }
+/// все выезды из города по дорогам: у шоссе из двух односторонних проезжих частей их два, и на въездную
+/// проезжую часть выехать нельзя — поэтому перебираем все, а не берём первый
+pub fn outside_roads(w: &World) -> Vec<Loc> { w.outside.iter().filter(|o| o.mode == OutMode::Road).filter_map(|o| w.place_loc(Place::Out(o.id))).collect() }
 fn site_access(w: &World, p: &Project) -> Option<Loc> { match p.kind {
     PKind::Seg | PKind::Recon | PKind::DemolishSeg => { let tg = p.targets.clone(); let k = p.kind;
         nearest_road_point(w, p.x, p.y, 800., &|s: &Seg| s.d().net == Net::Road && s.d().lanes[0] > 0 && ((s.state == SegState::Open && !tg.contains(&s.id)) || (k != PKind::Seg && tg.contains(&s.id) && s.usable()))) }
@@ -162,9 +165,11 @@ pub fn construction_tick(w: &mut World, dt_min: f64) {
             StageName::Debris => { let p = &w.projects[&pid]; if p.debris <= 0. && p.debris_on_way == 0 { next_stage(w, pid); }
                 else if on_site > 0 && p.debris_on_way < 2 && p.debris > 0. { let n = p.debris.min(10.); let (x, y) = (p.x, p.y);
                     let from = site_access(w, &w.projects[&pid]);
-                    let dump = w.buildings.values().filter(|b| b.is("landfill") && b.open()).min_by(|a, b| dist([a.x, a.y], [x, y]).partial_cmp(&dist([b.x, b.y], [x, y])).unwrap()).and_then(|b| b.seg.map(|s| Loc { seg: s, t: b.t })).or_else(|| outside_road(w));
-                    if dump.is_none() { w.projects.get_mut(&pid).unwrap().note = "Некуда вывозить мусор: нужен полигон или выезд из города".into(); continue; }
-                    if send_truck(w, from, dump, Cb::Debris { pid, n }, VKind::Truck) { let p = w.projects.get_mut(&pid).unwrap(); p.debris -= n; p.debris_on_way += 1; p.note = StageName::Debris.name().into(); }
+                    // куда везти: ближайшие полигоны, затем любой выезд из города — первый, до которого есть путь
+                    let mut fills: Vec<(f32, Loc)> = w.buildings.values().filter(|b| b.is("landfill") && b.open()).filter_map(|b| b.seg.map(|s| (dist([b.x, b.y], [x, y]), Loc { seg: s, t: b.t }))).collect();
+                    fills.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap()); let dumps: Vec<Loc> = fills.into_iter().map(|f| f.1).chain(outside_roads(w)).collect();
+                    if dumps.is_empty() { w.projects.get_mut(&pid).unwrap().note = "Некуда вывозить мусор: нужен полигон или выезд из города".into(); continue; }
+                    if dumps.into_iter().any(|d| send_truck(w, from, Some(d), Cb::Debris { pid, n }, VKind::Truck)) { let p = w.projects.get_mut(&pid).unwrap(); p.debris -= n; p.debris_on_way += 1; p.note = StageName::Debris.name().into(); }
                     else { w.projects.get_mut(&pid).unwrap().note = "Самосвалам не проехать к полигону".into(); } }
                 continue; }
             _ => {} }

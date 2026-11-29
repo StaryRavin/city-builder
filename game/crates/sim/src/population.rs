@@ -30,7 +30,11 @@ pub fn immigrant_family(w: &mut World) -> Id { let h = new_household(w, None); l
     for _ in 0..ncar { add_car(w, h); } h }
 pub fn add_car(w: &mut World, hh: Id) -> Id { let id = w.id(); let st = w.settings.style.d(); let color = *w.rng.pick(st.cars);
     w.cars.insert(id, Car { id, hh, park: None, veh: None, color, x: 0., y: 0., reserved: false, parked_at: w.time }); w.households.get_mut(&hh).unwrap().cars.push(id); id }
-pub fn household_income(w: &World, h: &Household) -> f64 { h.members.iter().filter_map(|i| w.citizens.get(i)).map(|c| if c.job.is_some() { WAGE[c.edu as usize] * w.econ.wage_k as f64 } else if c.age >= 65. { 1100. } else if c.age >= 18. && c.school.is_none() { 300. } else { 0. }).sum() }
+/// зарплата по должности: платят за уровень рабочего места, а не за диплом — переквалифицированный
+/// работник получает ставку места, работник ниже уровня места — по своему образованию. Раньше цех
+/// платил выпускнику вуза как инженеру при той же выработке, и вся промзона молодого города была в убытке
+pub fn job_wage(w: &World, c: &Citizen) -> f64 { let lvl = c.job.and_then(|j| w.buildings.get(&j)).map(|b| c.edu.min(crate::zoning::job_edu(w, b))).unwrap_or(c.edu); WAGE[lvl.min(4) as usize] }
+pub fn household_income(w: &World, h: &Household) -> f64 { h.members.iter().filter_map(|i| w.citizens.get(i)).map(|c| if c.job.is_some() { job_wage(w, c) * w.econ.wage_k as f64 } else if c.age >= 65. { 1100. } else if c.age >= 18. && c.school.is_none() { 300. } else { 0. }).sum() }
 /// аренда: стоимость земли × площадь квартиры × уровень
 pub fn rent_of(w: &World, b: &Building) -> f64 { let lv = w.ter.lv[crate::terrain::idx(b.x, b.y)] as f64; let unit = if b.homes > 0 { (crate::zoning::footprint(b) * b.floors as f32 * 0.75 / b.homes as f32) as f64 } else { 60. };
     (150. + lv * 500.) * (unit / 70.).max(0.5).powf(0.7).min(2.5) * (0.85 + b.level as f64 * 0.1) * if b.temp.is_some() { 0.35 } else { 1. } }

@@ -158,10 +158,19 @@ pub fn zoning_tick(w: &mut World) {
     for (d, zs) in groups { if d <= 0.05 { continue; } for &z in zs { if pending + started > max_pending { break; } if w.rng.f32() < d * 0.9 { if grow_building(w, z, None, false).is_some() { started += 1; } } } }
     // временное → капитальное; уровни
     let ids: Vec<Id> = w.buildings.values().filter(|b| b.zone.is_some() && b.open()).map(|b| b.id).collect();
+    // замена идёт постепенно: свободные квартиры — общий бюджет на этот тик (за вычетом семей, которых ещё
+    // расселяют из уже заменяемых домов), а рабочие места сносятся не больше чем в 1/5 временных
+    // строений с работой одновременно. Раньше все дома сверялись с одним и тем же числом свободных
+    // квартир, и после мощения улиц разом сносились десятки бараков: бездомные, безработица 88%
+    let mut vac_budget = w.stats.vac_homes as i64 - w.buildings.values().filter(|b| b.replacing && b.st() == BState::Evict).map(|b| b.households.len() as i64).sum::<i64>();
+    let temp_jobs = w.buildings.values().filter(|b| b.temp.is_some() && b.jobs > 0).count();
+    let mut jobs_slots = (temp_jobs / 5).max(1) as i64 - w.buildings.values().filter(|b| b.replacing && b.jobs > 0).count() as i64;
     for id in ids { let b = &w.buildings[&id];
         if b.temp.is_some() { let paved = b.seg.and_then(|s| w.segs.get(&s)).is_some_and(|s| s.d().paved);
-            if paved && !b.replacing && w.time - b.built > 20. * DAY && w.rng.chance(0.03) && w.stats.vac_homes > b.homes { let z = b.zone.unwrap();
-                if let Some(_) = project_for_demolish(w, id) { let bb = w.buildings.get_mut(&id).unwrap(); bb.replacing = true; bb.regrow = Some(z); w.log("Временное жильё заменяется капитальным"); } }
+            let homes_ok = b.homes == 0 || vac_budget > b.homes as i64; let jobs_ok = b.jobs == 0 || jobs_slots > 0;
+            if paved && !b.replacing && w.time - b.built > 20. * DAY && homes_ok && jobs_ok && w.rng.chance(0.03) { let z = b.zone.unwrap(); let (hm, jb) = (b.homes as i64, b.jobs);
+                if let Some(_) = project_for_demolish(w, id) { let bb = w.buildings.get_mut(&id).unwrap(); bb.replacing = true; bb.regrow = Some(z); vac_budget -= hm; if jb > 0 { jobs_slots -= 1; }
+                    w.log("Временное жильё заменяется капитальным"); } }
             continue; }
         if b.historic || b.renovating { continue; }
         let want = target_level(w, b); if want > b.level && b.level < 5 && w.rng.chance(0.02) { let l = b.level + 1; w.buildings.get_mut(&id).unwrap().renovating = true; project_for_renovate(w, id, l); } }

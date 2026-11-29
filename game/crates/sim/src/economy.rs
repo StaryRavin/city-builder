@@ -21,10 +21,10 @@ fn rent_biz(w: &World, b: &Building) -> f64 { (40. + w.ter.lv[crate::terrain::id
 pub fn economy_daily(w: &mut World) {
     // налог на доходы жителей
     let mut inc = 0.; for c in w.citizens.values() { if c.job.is_none() || c.outside || c.tourist { continue; } let Some(Place::B(h)) = c.home else { continue }; let Some(b) = w.buildings.get(&h) else { continue };
-        inc += WAGE[c.edu as usize] * w.econ.wage_k as f64 * tax_for(w, b, ZKind::Res, c.edu) as f64 / 100.; } w.earn(inc * CITY_SHARE, "tax_res");
+        inc += crate::population::job_wage(w, c) * w.econ.wage_k as f64 * tax_for(w, b, ZKind::Res, c.edu) as f64 / 100.; } w.earn(inc * CITY_SHARE, "tax_res");
     let price = w.econ.price_idx as f64; let ids: Vec<Id> = w.buildings.keys().cloned().collect();
     for id in ids { let b = w.buildings[&id].clone(); if !b.open() { continue; } let d = w.bdef(&b).cloned(); let kind = match (b.zkind(), &d) { (Some(k), _) => k, (None, Some(d)) if d.earns => ZKind::Ind, _ => continue }; if kind == ZKind::Res { continue; }
-        let wages: f64 = b.workers.iter().filter_map(|i| w.citizens.get(i)).map(|c| WAGE[c.edu as usize]).sum::<f64>() * 0.5; let staff = b.workers.len() as f64; let staff = b.workers.len() as f64;
+        let wages: f64 = b.workers.iter().filter_map(|i| w.citizens.get(i)).map(|c| crate::population::job_wage(w, c)).sum::<f64>() * 0.5; let staff = b.workers.len() as f64; let staff = b.workers.len() as f64;
         let (mut rev, mut cost) = (0., 0.);
         match kind { ZKind::Com | ZKind::Mix => { let need = (b.revenue / 600.) as f32; let sold = need.min(b.goods); rev = if need > 0. { b.revenue * (sold / need) as f64 } else { 0. };
                 if w.ter.build[crate::terrain::idx(b.x, b.y)] > 0.3 { rev *= 0.85; } // стройка рядом отпугивает покупателей

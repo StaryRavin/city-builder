@@ -97,7 +97,7 @@
 | Работа на действующих улицах: ограждение и перекрытие/сужение, объезды и временные маршруты транспорта, техника, демонтаж, перекладка коммуникаций, открытие; без телепортации машин | ✅ | стадии `Fence → Drain → Equip → Dismantle → Utility → Rebuild → Open` | `live_road_reconstruction_closes_and_reroutes` |
 | Побочные эффекты: шум, пыль, самосвалы, падение выручки магазинов рядом | ✅ | `ter.build`, `economy_daily` (−15% выручки у стройки) | `construction_side_effects_noise_dust_trucks` |
 | Снос: расселение и закрытие бизнеса, отключение сетей, ограждение; время по материалу; вывоз мусора самосвалами | ✅ | `project_for_demolish` | `realistic_demolition_with_eviction_and_debris` |
-| Быстрое первичное заселение во временное жильё на грунтовках, затем замена капитальным | ✅ | `grow_building` (временные на немощёных), замена в `zoning_tick` | `checklist_zoning::temporary_housing_then_capitalisation` |
+| Быстрое первичное заселение во временное жильё на грунтовках, затем замена капитальным | ✅ | `grow_building` (временные на немощёных), замена в `zoning_tick` — постепенно: общий бюджет свободных квартир на тик, рабочие места сносятся не больше чем в 1/5 временных строений сразу | `checklist_zoning::temporary_housing_then_capitalisation` |
 
 ## Недопущение проблем других симуляторов
 
@@ -114,7 +114,7 @@
 | Бездомные находят дешёвое жильё или уезжают, не блокируя спрос | ✅ | `housing_market` | `homelessness_resolves_by_moving_or_leaving` |
 | Банкротство, отток, рецессия; спрос чувствителен к налогам, услугам, безработице | ✅ | `economy_daily`, `demand_tick` | `bankruptcy_and_demand_reacts_to_taxes` |
 | Стоимость земли без «расползания», защита жильцов, стратегии адаптации бизнеса | ✅ | `land_value_daily` (±2%/день), рост аренды ≤0.1%/день, сокращение → закрытие → новый арендатор | `land_value_bounded_and_rent_protection`, `business_adapts_instead_of_instant_abandonment` |
-| Цепочки поставок влияют на цены и уровень жизни | ✅ | индекс цен, стоимость жизни семьи | `supply_chain_affects_prices` |
+| Цепочки поставок влияют на цены и уровень жизни | ✅ | индекс цен, стоимость жизни семьи; зарплата — по уровню должности (`population::job_wage`), а не по диплому | `supply_chain_affects_prices` |
 | Часы пик, смены, школа, вечерний досуг, выходные; ночью деловые районы пустеют | ✅ | `trips::plan_day` | `daily_and_weekly_rhythm` |
 | Выбор вида транспорта по времени, цене, пересадкам, погоде, парковке | ✅ | `trips::mode_options` | `mode_choice_depends_on_time_cost_weather_parking` |
 | Службы едут на ближайшие вызовы и в закреплённые районы | ✅ | `dispatch_tick` | `territorial_services_nearest_and_district_bound` |
