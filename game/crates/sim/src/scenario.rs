@@ -41,4 +41,7 @@ pub fn demo_city(seed: u64) -> World { let mut w = new_game(seed); w.settings.un
     // первая очередь домов уже построена и заселена — чтобы демо было живым с первой минуты
     w.demand = Demand { res: 1., com: 0.6, ind: 0.6, off: 0.3, move_in: 1. }; for _ in 0..3 { crate::zoning::zoning_tick(&mut w); }
     let ids: Vec<Id> = w.projects.keys().cloned().collect(); for p in ids { crate::construction::complete_now(&mut w, p); } ensure_graph(&mut w);
-    for _ in 0..2 { crate::population::population_daily(&mut w); } crate::construction::crew_pool(&mut w); w }
+    for _ in 0..2 { crate::population::population_daily(&mut w); } crate::construction::crew_pool(&mut w);
+    // статистика (жители, работа, жильё) сразу, а не через игровой час — иначе в верхней строке «Жителей: 0»;
+    // спрос оставляем заданным выше
+    let d = w.demand.clone(); crate::economy::demand_tick(&mut w); w.demand = d; w }
