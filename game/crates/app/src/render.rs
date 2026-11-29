@@ -3,7 +3,6 @@
 use crate::meshbuf::*;
 use sim::defs::*;
 use sim::model::*;
-use sim::roads::seg_point;
 use sim::terrain::{CS, N};
 use sim::util::*;
 use sim::World;
@@ -21,14 +20,27 @@ pub fn heat(t: f32) -> [f32; 4] { let t = clamp(t, 0., 1.); if t < 0.5 { mix(rgb
 pub fn good(t: f32) -> [f32; 4] { heat(1. - t) }
 
 // палитра прототипа: светлая «картографическая» земля, клетки зон, вода
-pub const GROUND: [u8; 3] = [230, 224, 204]; pub const SKY: [u8; 3] = [223, 231, 234]; pub const ZONE_CELL: [u8; 3] = [181, 216, 164]; pub const ROAD: [u8; 3] = [90, 95, 102]; pub const LINE: [u8; 3] = [242, 242, 242];
-/// земля без освещения (как в прототипе), рельеф — запечённой отмывкой
-pub fn terrain_mesh(w: &World, ov: Overlay, season: u8, snow: f32) -> MB { let t = &w.ter; let mut m = MB::default(); let n = N;
+pub const SKY: [u8; 3] = [223, 231, 234]; pub const ZONE_CELL: [u8; 3] = [181, 216, 164]; pub const ROAD: [u8; 3] = [90, 95, 102]; pub const LINE: [u8; 3] = [242, 242, 242];
+/// земля в цветах карты прототипа; свет подобран так, что ровная земля на солнце даёт ровно цвет карты,
+/// склоны оттеняются по нормалям, а дома и деревья отбрасывают тени
+/// высоты рельефа для отрисовки: под дорогами земля подрезается или подсыпается до полотна (выемки и
+/// насыпи), иначе на косогоре плоская лента дороги наполовину уходила в склон. Мосты и тоннели не трогаем
+pub fn graded_heights(w: &World) -> Vec<f32> { let t = &w.ter; let n = N; let mut h = t.h.clone(); let mut best = vec![f32::MAX; n * n];
+    // до inner — земля ровно под полотном; дальше до reach — откосы 1:2.5, чтобы треугольник сетки 16 м
+    // с вершиной на склоне не «протыкал» край дороги
+    for s in w.segs.values() { let d = s.d(); if d.net == Net::Power || s.f_tunnel > 0.6 || s.pts.len() < 2 || s.z.len() != s.pts.len() { continue; } let inner = d.width / 2. + CS * 0.6; let reach = d.width / 2. + CS * 1.5;
+        for i in 0..s.pts.len() - 1 { if s.kind[i] != PtKind::Ground || s.kind[i + 1] != PtKind::Ground { continue; } let (a, b) = (s.pts[i], s.pts[i + 1]);
+            let (i0, i1) = (((a[0].min(b[0]) - reach) / CS - 0.5).floor().max(0.) as usize, (((a[0].max(b[0]) + reach) / CS - 0.5).ceil().max(0.) as usize).min(n - 1));
+            let (j0, j1) = (((a[1].min(b[1]) - reach) / CS - 0.5).floor().max(0.) as usize, (((a[1].max(b[1]) + reach) / CS - 0.5).ceil().max(0.) as usize).min(n - 1));
+            for j in j0..=j1 { for ii in i0..=i1 { let k = j * n + ii; let p = [(ii as f32 + 0.5) * CS, (j as f32 + 0.5) * CS]; let (dd, tt) = seg_point_dist(p, a, b);
+                if dd >= reach || dd >= best[k] { continue; } let road = s.z[i] + (s.z[i + 1] - s.z[i]) * tt - 0.15; let slack = (dd - inner).max(0.) * 0.4;
+                if (t.h[k] - road).abs() < 4. + slack { best[k] = dd; h[k] = t.h[k].clamp(road - slack, road + slack); } } } } }
+    h }
+pub fn terrain_mesh(w: &World, ov: Overlay, season: u8, snow: f32) -> MB { let t = &w.ter; let mut m = MB::default(); let n = N; let gh = graded_heights(w);
     let base = match season { 0 => [226, 224, 214], 1 => [228, 226, 200], 2 => [232, 224, 196], _ => [232, 218, 192] };
-    let sun = bevy::math::Vec3::new(-0.45, 0.8, -0.35).normalize();
-    for j in 0..n { for i in 0..n { let k = j * n + i; let x = (i as f32 + 0.5) * CS; let y = (j as f32 + 0.5) * CS; let h = t.h[k];
-        let hl = t.h[j * n + i.saturating_sub(1)]; let hr = t.h[j * n + (i + 1).min(n - 1)]; let hd = t.h[j.saturating_sub(1) * n + i]; let hu = t.h[(j + 1).min(n - 1) * n + i];
-        let nor = bevy::math::Vec3::new(hl - hr, 2. * CS, hd - hu).normalize(); let lit = 0.86 + 0.22 * (nor.dot(sun) - 0.62) / 0.38;
+    for j in 0..n { for i in 0..n { let k = j * n + i; let x = (i as f32 + 0.5) * CS; let y = (j as f32 + 0.5) * CS; let h = gh[k];
+        let hl = gh[j * n + i.saturating_sub(1)]; let hr = gh[j * n + (i + 1).min(n - 1)]; let hd = gh[j.saturating_sub(1) * n + i]; let hu = gh[(j + 1).min(n - 1) * n + i];
+        let nor = bevy::math::Vec3::new(hl - hr, 2. * CS, hd - hu).normalize();
         let mut c = rgb(base);
         if t.d[k] > 0.2 { c = rgb([196, 186, 160]); } // берег/дно под водой
         if t.trees[k] > 30 { c = mix(c, rgb([196, 208, 170]), (t.trees[k] as f32 / 200.).min(0.7)); } // под лесом — зелёный подлесок
@@ -41,14 +53,28 @@ pub fn terrain_mesh(w: &World, ov: Overlay, season: u8, snow: f32) -> MB { let t
                 v.1.map(|col| mix(c, rgb(col), clamp(v.0 * 1.5, 0.2, 0.9))) }
             Overlay::Districts => { let d = t.district[k]; w.districts.get(&d).map(|dd| mix(c, rgb(dd.color), 0.5)) } _ => None };
         if let Some(o) = ov_c { c = mix(c, o, 0.7); }
-        c = shade(c, lit);
         m.v([x, h, y], nor.to_array(), c); } }
     for j in 0..n - 1 { for i in 0..n - 1 { let a = (j * n + i) as u32; let b = a + 1; let c = a + n as u32; let d = c + 1; m.idx.extend([a, c, b, b, c, d]); } }
     m }
-pub fn water_mesh(w: &World) -> MB { let t = &w.ter; let mut m = MB::default(); let n = N;
-    for j in 0..n { for i in 0..n { let k = j * n + i; if t.d[k] < 0.08 { continue; } let x0 = i as f32 * CS; let y0 = j as f32 * CS; let hh = t.h[k] + t.d[k];
-        let deep = clamp(t.d[k] / 6., 0., 1.); let c = mix(mix(rgba([150, 196, 222], 0.85), rgba([96, 150, 196], 0.9), deep), rgba([140, 130, 90], 0.9), clamp(t.wpol[k] * 2., 0., 1.));
-        m.quad([x0, hh, y0], [x0 + CS, hh, y0], [x0 + CS, hh, y0 + CS], [x0, hh, y0 + CS], c); } } m }
+fn water_color(t: &sim::terrain::Terrain, k: usize) -> [f32; 4] { let deep = clamp(t.d[k] / 6., 0., 1.);
+    mix(mix(rgba([150, 196, 222], 0.85), rgba([96, 150, 196], 0.9), deep), rgba([140, 130, 90], 0.9), clamp(t.wpol[k] * 2., 0., 1.)) }
+/// вода — сплошная поверхность по тем же вершинам, что и рельеф. Сухим вершинам у кромки даём уровень
+/// соседней воды, но чуть ниже земли: поверхность уходит под берег, и линия берега ложится между
+/// вершинами по рельефу — плавно, без «ступенек» по клеткам
+pub fn water_mesh(w: &World) -> MB { let t = &w.ter; let mut m = MB::default(); let n = N; let wet = |k: usize| t.d[k] >= 0.08;
+    let mut raw = vec![f32::NAN; n * n]; let mut lvl = vec![f32::NAN; n * n]; let mut col = vec![[0f32; 4]; n * n];
+    for k in 0..n * n { if wet(k) { raw[k] = t.h[k] + t.d[k]; col[k] = water_color(t, k); } }
+    // уровень сглажен по соседям 3×3: поверхность ровная, и кромка идёт по горизонтали рельефа, а не по клеткам.
+    // У сухих вершин — тот же ровный уровень (под берегом его скрывает земля); если земля ниже — чуть под ней
+    for j in 0..n { for i in 0..n { let k = j * n + i; let (mut s, mut c, mut cc) = (0f32, 0f32, [0f32; 4]);
+        for dj in -1i32..=1 { for di in -1i32..=1 { let (ii, jj) = (i as i32 + di, j as i32 + dj); if ii < 0 || jj < 0 || ii >= n as i32 || jj >= n as i32 { continue; } let kk = jj as usize * n + ii as usize;
+            if wet(kk) { s += raw[kk]; c += 1.; for q in 0..4 { cc[q] += col[kk][q]; } } } }
+        if c == 0. { continue; } let avg = s / c; lvl[k] = if wet(k) { avg.max(t.h[k] + 0.05) } else { col[k] = [cc[0] / c, cc[1] / c, cc[2] / c, cc[3] / c]; avg.min(t.h[k] - 0.05) }; } }
+    let mut vi = vec![u32::MAX; n * n]; let mut vert = |m: &mut MB, k: usize| -> u32 { if vi[k] == u32::MAX { let (i, j) = (k % n, k / n); vi[k] = m.v([(i as f32 + 0.5) * CS, lvl[k], (j as f32 + 0.5) * CS], [0., 1., 0.], col[k]); } vi[k] };
+    for j in 0..n - 1 { for i in 0..n - 1 { let a = j * n + i; let (b, c, d) = (a + 1, a + n, a + n + 1);
+        if !(wet(a) || wet(b) || wet(c) || wet(d)) { continue; } if [a, b, c, d].iter().any(|k| lvl[*k].is_nan()) { continue; }
+        let (va, vb, vc, vd) = (vert(&mut m, a), vert(&mut m, b), vert(&mut m, c), vert(&mut m, d)); m.idx.extend([va, vc, vb, vb, vc, vd]); } }
+    m }
 
 fn road_color(w: &World, s: &Seg, ov: Overlay) -> [f32; 4] { let d = s.d(); let base = if d.paved && d.net == Net::Road { rgb(ROAD) } else { rgb(d.color) };
     match s.state { SegState::Plan => return rgb([176, 196, 214]), SegState::Build => return rgb([214, 170, 110]), _ => {} }
@@ -88,7 +114,16 @@ pub fn roads_mesh(w: &World, ov: Overlay, show_tunnels: bool, night: bool) -> (M
         if night && d.net == Net::Road && d.paved && s.state == SegState::Open { for (i, p) in s.pts.iter().enumerate().step_by(4) { let dd = sim::roads::seg_dir(s, i as f32 / (s.pts.len() - 1) as f32); let q = [p[0] - dd[1] * (hw + 0.5), p[1] + dd[0] * (hw + 0.5)];
             lights.bx([q[0], z[i] + 6., q[1]], [0.6, 0.3, 0.6], [1., 0.], [1., 0.85, 0.5, 1.]); lights.disc([q[0], z[i] + 0.6, q[1]], 3.5, [0.5, 0.42, 0.22, 0.07]); } } }
     for n in w.nodes.values() { let segs: Vec<&Seg> = n.segs.iter().filter_map(|s| w.segs.get(s)).collect(); if segs.len() < 2 { continue; } let s0 = segs[0]; let d = s0.d(); if d.net == Net::Power || s0.f_tunnel > 0.6 { continue; }
-        let r = segs.iter().map(|s| s.d().width).fold(0., f32::max) / 2.; let col = road_color(w, s0, ov); m.disc([n.x, n.z + 0.38, n.y], r * 1.05, col);
+        // площадка перекрёстка — выпуклая оболочка «устьев» проезжих частей, поверх тротуаров и разметки
+        // (0.45–0.5 м): они не пересекают перекрёсток, а углы между улицами остаются тротуаром
+        let r = segs.iter().map(|s| s.d().width).fold(0., f32::max) / 2.; let col = road_color(w, s0, ov); let (mut mouth, mut outer) = (vec![], vec![]); let mut walk = false;
+        for s in &segs { if s.pts.len() < 2 { continue; } let at_a = s.a == n.id; let l = s.pts.len();
+            let (p0, p1) = if at_a { (s.pts[0], s.pts[1.min(l - 1)]) } else { (s.pts[l - 1], s.pts[l - 2]) }; let dl = dist(p0, p1).max(0.01); let dd = [(p1[0] - p0[0]) / dl, (p1[1] - p0[1]) / dl];
+            let sw = s.up.contains(&Upgrade::Sidewalk) && s.d().net == Net::Road; walk |= sw; let hw = s.d().width / 2.; let hwc = hw - if sw { 2.2 } else { 0. };
+            for along in [0., r] { for side in [-1., 1.] { mouth.push([n.x + dd[0] * along - dd[1] * hwc * side, n.y + dd[1] * along + dd[0] * hwc * side]); outer.push([n.x + dd[0] * along - dd[1] * hw * side, n.y + dd[1] * along + dd[0] * hw * side]); } } }
+        // снизу — площадка во всю ширину (тротуар на углах и на стыке звеньев под углом), сверху — проезжая часть
+        for (pts, y, c) in [(outer, n.z + 0.44, if walk { rgb([204, 199, 188]) } else { col }), (mouth, n.z + 0.53, col)] { let hull = convex_hull(pts); if hull.len() < 3 { continue; } let cc = centroid(&hull);
+            for i in 0..hull.len() { let (p, q) = (hull[i], hull[(i + 1) % hull.len()]); m.tri([cc[0], y, cc[1]], [p[0], y, p[1]], [q[0], y, q[1]], c); } }
         if let Some(sg) = &n.signal { let c = if sg.all_red > 0. { [1., 0.1, 0.1, 1.] } else if sg.cur % 2 == 0 { [0.1, 0.9, 0.2, 1.] } else { [1., 0.6, 0.1, 1.] }; m.bx([n.x + r, n.z + 5., n.y + r], [0.4, 0.8, 0.4], [1., 0.], c); } }
     (m, lights) }
 
@@ -116,6 +151,12 @@ pub fn facade_style(b: &Building, cat: Option<Cat>) -> usize { let th = b.style.
         (Style::Euro, _) => pick(&[0, 5, 7, 1, 2, 4]), (Style::Amer, _) => if b.floors <= 3 { pick(&[8, 9, 11]) } else { pick(&[10, 6, 9]) }, (Style::East, _) => if b.floors >= 5 { pick(&[12, 13, 14]) } else { pick(&[15, 13, 12]) } } }
 pub struct BMeshes { pub plain: MB, pub up: Vec<MB>, pub base: Vec<MB> }
 const FH: f32 = 3.3; const BAY: f32 = 4.;
+/// выпуклая оболочка точек (монотонная цепочка Эндрю)
+fn convex_hull(mut p: Vec<[f32; 2]>) -> Vec<[f32; 2]> { p.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1]))); p.dedup(); if p.len() < 3 { return p; }
+    let cross = |o: [f32; 2], a: [f32; 2], b: [f32; 2]| (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); let mut h: Vec<[f32; 2]> = vec![];
+    for pass in 0..2 { let start = h.len(); let it: Vec<[f32; 2]> = if pass == 0 { p.clone() } else { p.iter().rev().cloned().collect() };
+        for q in it { while h.len() >= start + 2 && cross(h[h.len() - 2], h[h.len() - 1], q) <= 0. { h.pop(); } h.push(q); } h.pop(); }
+    h }
 fn centroid(p: &[[f32; 2]]) -> [f32; 2] { let n = p.len() as f32; [p.iter().map(|q| q[0]).sum::<f32>() / n, p.iter().map(|q| q[1]).sum::<f32>() / n] }
 fn grow(p: &[[f32; 2]], d: f32) -> Vec<[f32; 2]> { let c = centroid(p); let r = p.iter().map(|q| dist(*q, c)).fold(0., f32::max).max(0.1); p.iter().map(|q| { let k = (dist(*q, c) + d) / dist(*q, c).max(0.01); let _ = r; [c[0] + (q[0] - c[0]) * k, c[1] + (q[1] - c[1]) * k] }).collect() }
 fn hexc(c: u32) -> [f32; 4] { rgb(crate::facade::rgb_u(c)) }
@@ -161,6 +202,10 @@ pub fn buildings_mesh(w: &World, ov: Overlay) -> BMeshes { let ns = crate::facad
             "landfill" => { m.prism(&b.poly, gmin, g + 1. + b.stored / 6000., rgb([150, 135, 105]), rgb([140, 125, 95])); continue; }
             _ => {} }
         let wall_c = tint.unwrap_or([1., 1., 1., 1.]); let roof_c = tint.map(|c| shade(c, 0.8)).unwrap_or(if b.historic { mix(hexc(st.roof), rgb([210, 170, 60]), 0.5) } else if b.burning { rgb([255, 90, 20]) } else { hexc(st.roof) });
+        // плоская кровля (и верх мансарды) — светлая, как рубероид/гравий: тёмный цвет крыши стиля хорош для
+        // скатов маленьких домов, но на больших корпусах служб превращался в чёрное пятно. У служб кровля
+        // слегка подкрашена цветом категории (энергетика — жёлтая, пожарные — красноватая…), как на карте
+        let flat_c = if tint.is_some() || b.historic || b.burning { roof_c } else if let Some(dd) = d { mix(rgb([204, 202, 196]), rgb(cat_color(dd.cat)), 0.4) } else { mix(hexc(st.roof), rgb([190, 188, 182]), 0.7) };
         let evict = b.st() == BState::Evict; let wall_c = if evict { mix(wall_c, rgb([230, 150, 130]), 0.4) } else { wall_c };
         let n = fp.len(); let c = centroid(&fp);
         if gmax - gmin > 0.2 { let pl = hexc(st.plinth); out.plain.prism(&fp, gmin - 0.2, g, shade(pl, 0.9), pl); }
@@ -188,10 +233,10 @@ pub fn buildings_mesh(w: &World, ov: Overlay) -> BMeshes { let ns = crate::facad
         let depth = fp.iter().map(|p| dist(*p, c)).fold(f32::MAX, f32::min);
         if st.mansard && depth > 4. && nfl >= 2. && tint.is_none() { let rd = (depth * 0.5).min(3.5); let inn = grow(&fp, -rd); let rh = rd * 0.95;
             for i in 0..oc.len() { let j = (i + 1) % oc.len(); m.quad([oc[i][0], top + 0.6, oc[i][1]], [oc[j][0], top + 0.6, oc[j][1]], [inn[j][0], top + 0.6 + rh, inn[j][1]], [inn[i][0], top + 0.6 + rh, inn[i][1]], if i % 2 == 0 { roof_c } else { shade(roof_c, 0.85) }); }
-            for i in 1..inn.len() - 1 { m.tri([inn[0][0], top + 0.6 + rh, inn[0][1]], [inn[i][0], top + 0.6 + rh, inn[i][1]], [inn[i + 1][0], top + 0.6 + rh, inn[i + 1][1]], roof_c); }
+            for i in 1..inn.len() - 1 { m.tri([inn[0][0], top + 0.6 + rh, inn[0][1]], [inn[i][0], top + 0.6 + rh, inn[i][1]], [inn[i + 1][0], top + 0.6 + rh, inn[i + 1][1]], flat_c); }
             // слуховые окна
             if nfl >= 3. { let (p, q) = (fp[0], fp[1]); let l = dist(p, q); let k = (l / BAY) as i32; for j in 0..k { if j % 2 == 1 { continue; } let u = (j as f32 + 0.5) / k as f32; let x = [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u]; let inw = [x[0] + (c[0] - x[0]) * 0.18, x[1] + (c[1] - x[1]) * 0.18]; m.bx([inw[0], top + 1.6, inw[1]], [0.8, 0.8, 0.6], [(q[0] - p[0]) / l, (q[1] - p[1]) / l], trim); } } }
-        else { for i in 1..oc.len() - 1 { m.tri([oc[0][0], top + 0.6, oc[0][1]], [oc[i][0], top + 0.6, oc[i][1]], [oc[i + 1][0], top + 0.6, oc[i + 1][1]], roof_c); }
+        else { for i in 1..oc.len() - 1 { m.tri([oc[0][0], top + 0.6, oc[0][1]], [oc[i][0], top + 0.6, oc[i][1]], [oc[i + 1][0], top + 0.6, oc[i + 1][1]], flat_c); }
             let ip = grow(&fp, 0.2); for i in 0..ip.len() { let (p, q) = (ip[i], ip[(i + 1) % ip.len()]); m.ribbon(&[p, q], &[top + 0.6, top + 0.6], 0.3, 0., 0.5, &|_| trim); }
             if nfl > 6. { let cc = centroid(&fp); m.bx([cc[0], top + 1.8, cc[1]], [2.5, 1.2, 2.5], [1., 0.], shade(trim, 0.8)); } } // техэтаж
     }
@@ -245,4 +290,3 @@ pub fn precipitation_mesh(w: &World, center: [f32; 2], t: f32) -> MB { let mut m
     for i in 0..n { let hs = |k: u64| { let mut z = (i as u64).wrapping_mul(0x9E3779B97F4A7C15).wrapping_add(k); z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9); ((z ^ (z >> 27)) % 1000) as f32 / 1000. }; let h = hs(1); let h2 = hs(7); let x = center[0] + (h - 0.5) * 600.; let y = center[1] + (h2 - 0.5) * 600.;
         let fall = if snow { 8. } else { 60. }; let z = g + 150. - ((t * fall + h * 150.) % 150.);
         if snow { m.bx([x, z, y], [0.5, 0.5, 0.5], [1., 0.], [1., 1., 1., 1.]); } else { m.bx([x, z, y], [0.03, 0.9, 0.03], [1., 0.], [0.85, 0.88, 0.95, 0.35]); } } m }
-pub fn segment_center(s: &Seg) -> [f32; 3] { seg_point(s, 0.5) }

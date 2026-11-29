@@ -49,7 +49,10 @@ pub fn make_terrain(seed: u64, flat: bool) -> Terrain {
         let mut h = 30. + nz.oct(fi * 6., fj * 6.) * 40. + (0.35 - y / MAP).max(0.) * 120. * nz2.oct(fi * 3., fj * 3.);
         let dy = (y - river_y(x)).abs(); let bank = clamp(dy / 140., 0., 1.);
         h = h * (0.35 + 0.65 * bank) + (1. - bank) * 4.;
-        if dy < 34. { h = h.min(6. + dy * 0.05); }
+        // русло: плавный спуск к дну за 30–110 м от оси. Раньше был обрыв на 34 м — на сетке 16 м
+        // он превращался в «пилу» вдоль всего берега
+        let bed = 6. + dy * 0.05; let s = clamp((dy - 30.) / 80., 0., 1.); let c = 1. - s * s * (3. - 2. * s);
+        if h > bed { h += (bed - h) * c; }
         if flat { h = 20.; }
         t.h[k] = h;
         t.gw[k] = clamp(0.9 - dy / 900. + nz3.oct(fi * 5., fj * 5.) * 0.3, 0., 1.);

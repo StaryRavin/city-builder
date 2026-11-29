@@ -7,6 +7,7 @@ use bevy::render::render_asset::RenderAssetUsages;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 #[derive(Clone, Copy)]
+#[allow(dead_code)] // name — для чтения таблицы стилей человеком
 pub struct FStyle { pub name: &'static str, pub wall: u32, pub trim: u32, pub plinth: u32, pub roof: u32, pub mansard: bool, pub arch: bool, pub glass: bool, pub gable: bool }
 const fn s(name: &'static str, wall: u32, trim: u32, plinth: u32, roof: u32, mansard: bool, arch: bool) -> FStyle { FStyle { name, wall, trim, plinth, roof, mansard, arch, glass: false, gable: false } }
 /// 0–7 — стили прототипа; 8–11 — американский; 12–15 — восточноевропейский; 16 — стеклянные офисы

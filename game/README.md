@@ -47,12 +47,38 @@ cargo run --release -p citysim
 cargo test --release -p sim
 ```
 
-Сборка под Windows из Linux (нужен `gcc-mingw-w64-x86-64`):
+Архив для раздачи `dist/CitySim-win64.zip` (citysim.exe, mods, ПРОЧТИ.txt, CHECKLIST.md) — на
+Windows одной командой из папки `game` (родная сборка MSVC):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File pack\pack.ps1
+```
+
+Сборка под Windows из Linux (нужен `gcc-mingw-w64-x86-64`; такой exe антивирусы чаще ошибочно
+принимают за угрозу, для раздачи лучше родная сборка):
 
 ```bash
 rustup target add x86_64-pc-windows-gnu
 cargo build --release -p citysim --target x86_64-pc-windows-gnu
 ```
+
+## Автоскриншоты
+
+Для проверки графики приложение делает снимок и закрывается само:
+
+```powershell
+$env:CITYSIM_DEMO=1; $env:CITYSIM_HOUR=14; $env:CITYSIM_SHOT="shot.png"; cargo run --release -p citysim
+```
+
+- `CITYSIM_SHOT=файл.png` — включает режим снимка: окно не забирает фокус и не реагирует на мышь
+  и клавиатуру, кадр зависит только от переменных ниже;
+- `CITYSIM_DEMO=1` — демо-город, `CITYSIM_DAYS=N` — прокрутить N дней, `CITYSIM_HOUR=часы`;
+- `CITYSIM_CAM=x,z,dist,pitch,yaw`, `CITYSIM_OV=название инфовида`,
+  `CITYSIM_WIN=budget|stats|transit|projects|districts|editor`, `CITYSIM_TOOL=zone|road|build`;
+- `CITYSIM_SHOT_WAIT=секунды` — когда снимать (по умолчанию 5 с: при первом запуске шейдеры
+  компилируются несколько секунд, и ранний кадр выходит пустым);
+- `CITYSIM_XSHOT=1` — снимок окна целиком, вместе с панелями (встроенный снимок Bevy их не видит):
+  на Windows — через PowerShell (PrintWindow, только окно игры), в Linux — `import` из ImageMagick.
 
 ## Моды
 
