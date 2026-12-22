@@ -21,6 +21,7 @@ export class MB{constructor(){this.F=new Buf(Float32Array,512);this.U=new Buf(Ui
 const dark=[0.03,0.032,0.035],iron=[0.045,0.046,0.05],white=[0.72,0.72,0.70];
 export function baseMeshes(){const R={},mk=(name,fn,o)=>{const m=new MB();fn(m);R[name]=Object.assign(m.done(),o||{})};
   mk('box',(m)=>m.box(0,0,0,1,1,1));
+  mk('pipe',(m)=>m.tube([0,-0.5,0],[0,0.5,0],0.5,0.5,6));
   mk('cyl',(m)=>m.tube([0,-0.5,0],[0,0.5,0],0.5,0.5,10,true));
   mk('prism',(m)=>{m.quad([0.5,0,-0.5],[-0.5,0,-0.5],[0,1,-0.5],[0,1,-0.5],[0,0,-1]);m.quad([-0.5,0,-0.5],[-0.5,0,0.5],[0,1,0.5],[0,1,-0.5]);m.quad([0.5,0,0.5],[0.5,0,-0.5],[0,1,-0.5],[0,1,0.5])});
   mk('ridge',(m)=>{const k=5;for(let i=0;i<k;i++){const a=i/k*Math.PI,b=(i+1)/k*Math.PI,z=(t)=>Math.cos(t),y=(t)=>Math.sin(t)-0.25,c=(a+b)/2;m.quad([-0.5,y(a),z(a)],[0.5,y(a),z(a)],[0.5,y(b),z(b)],[-0.5,y(b),z(b)],[0,Math.sin(c),Math.cos(c)])}});
@@ -62,27 +63,28 @@ const CARS={// x: сзади вперёд; t — верх, b — пояс стё
   van:{L:5.0,W:1.95,x:[-2.50,-2.47,-2.44,-2.38,-0.6,0.55,0.62,1.20,1.32,1.86,1.94,2.20,2.42,2.50],t:[1.0,1.7,1.95,2.02,2.04,2.04,2.04,2.00,1.94,1.24,1.18,1.08,0.80,0.6],b:1.16,g:[0,0,0,0,0,0,1,0,2,0,0,0,0],wh:[-1.55,1.62],wr:0.34},
   zastava:{L:3.6,W:1.56,x:[-1.80,-1.78,-1.72,-1.30,-1.20,-0.62,-0.54,0.10,0.18,0.42,0.86,0.94,1.40,1.70,1.78,1.80],t:[0.58,0.86,0.92,1.32,1.37,1.39,1.39,1.38,1.37,1.34,0.95,0.92,0.87,0.80,0.70,0.52],b:0.88,g:[0,0,2,0,1,0,1,0,1,2,0,0,0,0,0],wh:[-1.05,1.12],wr:0.28}};
 export const CAR_TYPES=Object.keys(CARS);
-function carMesh(sp,low){const m=new MB(),n=sp.x.length,hw=sp.W/2,H=Math.max(...sp.t);const lines=[];
+function carMesh(sp,low){if(low>1){const q=[...new Set([0,2,sp.g.indexOf(2),sp.g.indexOf(2)+1,sp.g.lastIndexOf(2),sp.g.lastIndexOf(2)+1,sp.x.length-3,sp.x.length-1])].filter((i)=>i>=0).sort((a,b)=>a-b);sp=Object.assign({},sp,{x:q.map((i)=>sp.x[i]),t:q.map((i)=>sp.t[i]),g:q.slice(0,-1).map((i,j)=>{let g=0;for(let k=i;k<q[j+1];k++)g=Math.max(g,sp.g[k]);return g})})}
+  const m=new MB(),n=sp.x.length,hw=sp.W/2,H=Math.max(...sp.t);const lines=[];
   for(let i=0;i<n;i++){const x=sp.x[i],t=sp.t[i],e=Math.min(1,Math.min(x-sp.x[0],sp.x[n-1]-x)/0.55),w=hw*(0.80+0.20*Math.sqrt(clamp(e,0,1))),cab=t>sp.b+0.06,k=cab?clamp((t-sp.b)/(H-sp.b),0,1):0,wr=cab?lerp(w*0.93,w*0.74,k):w*0.90,bt=cab?sp.b:t-0.05;const lo=i===0||i===n-1?0.34:0.20;
     lines.push([[0,t+(cab?0.02:0.015)],[wr*0.62,t+0.008],[wr*0.93,t-0.035],[cab?lerp(w*0.955,wr,0.08):w*0.955,bt],[w,lerp(bt,lo,0.30)],[w*0.995,lerp(bt,lo,0.72)],[w*0.93,lo],[w*0.6,lo-0.03]].map(([z,y])=>[x,y,z]))}
   // нормали — усреднение по соседям, стекло и кузов делят вершины сечений
   const K=8,at=(i,k)=>lines[i][k];const nor=(i,k)=>{const a=at(Math.max(0,i-1),k),b=at(Math.min(n-1,i+1),k),c=at(i,Math.max(0,k-1)),d=at(i,Math.min(K-1,k+1));let q=cross3(sub3(b,a),sub3(c,d));if(k===0)q=cross3(sub3(b,a),[0,0,-1]);const l=nrm3(q);if(i===0)return nrm3([l[0]-2,l[1],l[2]]);if(i===n-1)return nrm3([l[0]+2,l[1],l[2]]);return l};
   for(const sd of [1,-1])for(let i=0;i+1<n;i++)for(let k=0;k+1<K;k++){const gl=sp.g[i],side=k===2,top=k<2;let glass=(gl>0&&side)||(gl===2&&top)||(gl===2&&k===2);if(k>=5)m.paint(dark,0,204,150);else if(glass)m.paint([0.018,0.022,0.026],0,204,10);else m.paint([1,1,1],1,204,62);
     const P=[[i,k],[i+1,k],[i+1,k+1],[i,k+1]].map(([a,b])=>{const p=at(a,b),q=nor(a,b);return [[p[0],p[1],p[2]*sd],[q[0],q[1],q[2]*sd]]});const st=m.n;for(const[p,q]of P)m.v(p,q);m.X.push(st,st+1,st+2,st,st+2,st+3)}
-  const f=sp.x[n-1],bk=sp.x[0];
+  const f=sp.x[n-1],bk=sp.x[0];if(low>1){m.paint([0.018,0.018,0.019],0,204,210);for(const wx of sp.wh)m.box(wx,sp.wr,0,sp.wr*1.7,sp.wr*1.8,hw*2+0.01,'yY');return m.done()}
   for(const wx of sp.wh)for(const s of [1,-1]){const z=hw*0.985;if(!low){m.paint([0.012,0.012,0.013],0,204,200);m.tube([wx,sp.wr+0.02,(z-0.02)*s],[wx,sp.wr+0.02,(z+0.004)*s],sp.wr+0.075,sp.wr+0.075,18,true)}m.paint([0.018,0.018,0.019],0,204,210);m.tube([wx,sp.wr,(z-0.2)*s],[wx,sp.wr,(z+0.012)*s],sp.wr,sp.wr,low?8:18,true);if(!low){m.paint([0.42,0.43,0.45],0,204,95);m.tube([wx,sp.wr,(z+0.005)*s],[wx,sp.wr,(z+0.022)*s],sp.wr*0.64,sp.wr*0.58,14,true);m.paint(dark,0,204,120);for(let j=0;j<5;j++){const a=j/5*6.2832;m.tube([wx+Math.cos(a)*sp.wr*0.38,sp.wr+Math.sin(a)*sp.wr*0.38,(z+0.012)*s],[wx+Math.cos(a)*sp.wr*0.38,sp.wr+Math.sin(a)*sp.wr*0.38,(z+0.026)*s],0.045,0.045,5,true)}}}
   const yl=lerp(0.2,sp.t[n-3],0.68);for(const s of [1,-1]){m.paint([0.85,0.87,0.9],0,206,90);m.box(f-0.10,yl,s*hw*0.66,0.16,0.13,0.34);m.paint([0.45,0.01,0.01],0,206,70);m.box(bk+0.07,yl+0.12,s*hw*0.72,0.12,0.2,0.22);if(!low){m.paint([1,1,1],1,204,62);m.box(sp.x[n-6]-0.05,sp.b+0.05,s*(hw+0.09),0.1,0.13,0.2)}}
   if(!low){m.paint(dark,0,204,130);m.box(f-0.02,yl-0.14,0,0.06,0.16,hw*1.1);m.box(f-0.02,0.34,0,0.08,0.14,hw*1.5);m.box(bk+0.02,0.36,0,0.08,0.16,hw*1.5);m.paint([0.75,0.75,0.74]);m.box(f+0.022,0.45,0,0.012,0.11,0.5);m.box(bk-0.012,0.62,0,0.012,0.11,0.5);
     for(const x of [sp.x[5],sp.x[sp.g.indexOf(1,7)]||0.1]){m.paint([0.01,0.01,0.01],0,204,200);for(const s of [1,-1])m.box(x,lerp(sp.b,0.3,0.5),s*(hw+0.0005),0.010,(sp.b-0.34),0.004)}}
   return m.done()}
-export function carMeshes(){const R={};for(const k in CARS){R['car_'+k]=carMesh(CARS[k],false);R['car_'+k+'_lo']=carMesh(CARS[k],true);R['car_'+k].L=CARS[k].L}return R}
+export function carMeshes(){const R={};for(const k in CARS){R['car_'+k]=carMesh(CARS[k],false);R['car_'+k+'_lo']=carMesh(CARS[k],1);R['car_'+k+'_far']=carMesh(CARS[k],2);R['car_'+k].L=CARS[k].L}return R}
 
 /*
  * Дерево: ветви растут от ствола рекурсивно, на концах — карточки с пучками
  * листьев. Возвращает ствол (обычная деталь) и крону для шейдера листвы.
  */
 export function treeMesh(seed,o){const r=rng(seed),m=new MB();m.paint([0.30,0.25,0.20],0,M.bark);const tips=[],H=o.h,R0=o.r,low=o.low;
-  const grow=(p,d,L,rad,lv)=>{let q=p,dir=d;const st=low?1:lv===0?3:2;for(let i=0;i<st;i++){const w=lv===0?0.05:0.22;dir=nrm3([dir[0]+(r()-0.5)*w,dir[1]+(r()-0.5)*w+(lv>0?0.06:0),dir[2]+(r()-0.5)*w]);const e=[q[0]+dir[0]*L/st,q[1]+dir[1]*L/st,q[2]+dir[2]*L/st],r1=rad*(1-0.32*(i+1)/st);if(!(low&&lv>1))m.tube(q,e,rad*(1-0.32*i/st),r1,low?4:lv===0?9:lv===1?6:4);q=e;if(lv>0&&i>0||lv>1)tips.push([q[0],q[1],q[2],lv])}
+  const grow=(p,d,L,rad,lv)=>{let q=p,dir=d;const st=low?1:lv===0?3:2,sd=low?(low>1?3:4):lv===0?9:lv===1?6:4;for(let i=0;i<st;i++){const w=lv===0?0.05:0.22;dir=nrm3([dir[0]+(r()-0.5)*w,dir[1]+(r()-0.5)*w+(lv>0?0.06:0),dir[2]+(r()-0.5)*w]);const e=[q[0]+dir[0]*L/st,q[1]+dir[1]*L/st,q[2]+dir[2]*L/st],r1=rad*(1-0.32*(i+1)/st);if(!(low&&lv>(low>1?0:1)))m.tube(q,e,rad*(1-0.32*i/st),r1,sd);q=e;if(lv>0&&i>0||lv>1)tips.push([q[0],q[1],q[2],lv])}
     if(lv>=o.lv){tips.push([q[0],q[1],q[2],lv+1]);return}const n=lv===0?o.k0:r.int(2,3)+(lv===1?1:0);const a0=r()*6.28;for(let i=0;i<n;i++){const a=a0+i/n*6.2832+r.range(-0.4,0.4),up=lv===0?r.range(0.45,1.1):r.range(0.1,0.8);const u=nrm3(cross3(dir,Math.abs(dir[1])>0.9?[1,0,0]:[0,1,0])),v=cross3(dir,u),c=Math.cos(a),s=Math.sin(a);const nd=nrm3([dir[0]*up+u[0]*c+v[0]*s,dir[1]*up+(u[1]*c+v[1]*s)+0.25,dir[2]*up+u[2]*c+v[2]*s]);const t=lv===0?r.range(0.72,1):1,b=[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t,p[2]+(q[2]-p[2])*t];grow(b,nd,L*r.range(0.52,0.78)*(lv===0?o.spread:1),rad*0.52,lv+1)}if(lv===0)grow(q,nrm3([dir[0]+(r()-0.5)*0.3,1,dir[2]+(r()-0.5)*0.3]),L*0.8,rad*0.62,1)};
   grow([0,-0.1,0],[0,1,0],H*0.36,R0,0);
   // крона: центр и размеры по концам ветвей

@@ -5,7 +5,7 @@
  * только при смене времени суток.
  */
 import {FSQ,nrm3,rng} from './core.mjs';import {NOISE} from './glsl.mjs';
-const AMB=2.0;
+const AMB=1.75;
 const N3=NOISE+`uniform float uZ;in vec2 vq;out vec4 o;
 float h31(ivec3 p,int s){return h1(uint(p.x)+hu(uint(p.y)+hu(uint(p.z)+hu(uint(s)))));}
 ivec3 w3(ivec3 p,int n){return ((p%n)+n)%n;}
@@ -74,4 +74,4 @@ export function createSky(g,o){const gl=g.gl,lo=o.low;const W=o.w,H=o.h,sky=g.te
   return S}
 // фон: карта неба, солнечный диск; карта медленно поворачивается — облака плывут
 export const SKYBG={vs:`out vec2 vq;void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);vq=p;gl_Position=vec4(p,1.,1.);}`,
- fs:(F)=>F+SKYMAP+`in vec2 vq;out vec4 o;void main(){vec4 a=uInvVP*vec4(vq,1.,1.);vec3 d=normalize(a.xyz/a.w-uCam.xyz);vec4 s=skyAt(vec3(d.x,max(d.y,.0),d.z));vec3 c=s.rgb;float m=dot(d,uSun.xyz);c+=uSunC.rgb*(smoothstep(.99994,.99997,m)*220.*s.a*s.a+pow(max(m,0.),900.)*.8*s.a+pow(max(m,0.),60.)*.05);o=vec4(c,1.);}`};
+ fs:(F)=>F+SKYMAP+`in vec2 vq;out vec4 o;void main(){vec4 a=uInvVP*vec4(vq,1.,1.);vec3 d=normalize(a.xyz/a.w-uCam.xyz);vec4 s=skyAt(vec3(d.x,max(d.y,.0),d.z));vec3 c=s.rgb*mix(vec3(1.),vec3(.98,1.12,1.42),s.a*smoothstep(0.,.35,d.y));float m=dot(d,uSun.xyz);c+=uSunC.rgb*(smoothstep(.99994,.99997,m)*220.*s.a*s.a+pow(max(m,0.),900.)*.8*s.a+pow(max(m,0.),60.)*.05);o=vec4(c,1.);}`};

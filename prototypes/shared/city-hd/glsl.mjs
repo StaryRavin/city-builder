@@ -42,7 +42,7 @@ vec3 shIrr(vec3 n){return max(vec3(0.),uSH[0].rgb+uSH[1].rgb*n.y+uSH[2].rgb*n.z+
 vec3 volC(vec3 P){return vec3((P.x-uVol0.x)*uVol1.x,(P.z-uVol0.z)*uVol1.z,pow(clamp(P.y*uVol1.y,0.,1.),.6));}
 // доля открытого неба для поверхности с нормалью N и отражённый свет
 void ambientAt(vec3 P,vec3 N,out vec3 amb,out float occ){vec3 c=volC(P);vec2 e=min(c.xy,1.-c.xy);float k=smoothstep(0.,.03,min(e.x,e.y));
- vec4 a=texture(uVolA,c);vec3 b=texture(uVolB,c).rgb;a=mix(vec4(0.,.55,0.,.62),a,k);b=mix(vec3(.05,.045,.04)*uSunC.rgb*.6,b,k);
+ vec4 a=texture(uVolA,c);vec3 b=texture(uVolB,c).rgb;float hy=smoothstep(0.,20.,P.y);a=mix(vec4(0.,.35,0.,mix(.42,.95,hy)),a,k);b=mix(vec3(.105,.090,.072)*uSunC.rgb*(1.-.35*hy),b,k);
  occ=clamp(a.w*(.92+.8*dot(N,a.xyz)),.03,1.);amb=(shIrr(N)*occ+b*(1.05-.5*occ))/(1.-.46*(1.-occ));}
 vec3 skyEnv(vec3 d,float lod){return textureLod(uEnv,d,lod).rgb;}
 // отражение: небо или дома напротив (по карте высот)
@@ -53,8 +53,8 @@ vec3 envRefl(vec3 P,vec3 R,float rough,float occ,int steps){float lod=rough*6.;v
   if(R.y<0.)hit=max(hit,smoothstep(0.,.05,-R.y));}
  else hit=smoothstep(.12,-.12,R.y-(1.-occ)*.55);
  return mix(s,far,hit);}
-vec3 fogged(vec3 c,vec3 P){vec3 d=P-uCam.xyz;float L=length(d);d/=L;float k=uFog.y,x=k*d.y*L;float od=uFog.x*exp(-k*max(uCam.y,0.))*(abs(x)>1e-3?(1.-exp(-x))/x*L:L);float f=1.-exp(-od);
- vec3 fc=skyEnv(normalize(vec3(d.x,max(d.y,0.)+.05,d.z)),2.5);return mix(c,fc,f);}
+vec3 fogged(vec3 c,vec3 P){vec3 d=P-uCam.xyz;float L=length(d);d/=L;float k=uFog.y,x=k*d.y*L;float od=uFog.x*exp(-k*max(uCam.y,0.))*(abs(x)>1e-3?(1.-exp(-x))/x*L:L);float fr=L*uFog.z;fr*=fr;float f=1.-exp(-od-fr*fr*1.8);
+ vec3 fc=skyEnv(normalize(vec3(d.x,max(d.y,0.)+.035,d.z)),2.);return mix(c,fc,f);}
 float ggx(float nh,float a){a*=a;float d=nh*nh*(a-1.)+1.;return a/(PI*d*d);}
 struct Surf{vec3 P,Ng,N,V,alb;float rough,metal,f0,ao,sh;vec3 emi;float trans;int trace;};
 Surf surf(vec3 P,vec3 Ng){Surf s;s.P=P;s.Ng=Ng;s.N=Ng;s.V=normalize(uCam.xyz-P);s.alb=vec3(.5);s.rough=.9;s.metal=0.;s.f0=.04;s.ao=1.;s.sh=1.;s.emi=vec3(0.);s.trans=0.;s.trace=0;return s;}

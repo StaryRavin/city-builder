@@ -124,7 +124,7 @@ function pitched(out,C,b,R,E,y0,ov,fine){const P=b.P,n=P.length,r=R.r,S=C.S,wv=E
     const o=Q[f.e],d=e.d;face(S,q,(p)=>[(p[0]-o[0])*d[0]+(p[2]-o[1])*d[1],(p[1]-y0)*cs],mat,col,1,man?0:1)}
   for(const t of K.tops){const T=triangulate(t.map((p)=>[p[0],p[1]]));tris(S,T.pts,T.idx,Y(t[0][2]),man?M.metal:M.membrane,man?mul3(col,0.95):[0.4,0.4,0.4],0,0)}
   // коньки и рёбра
-  if(!man||fine)for(const[p,q]of K.ridges){const a=[p[0],Y(p[2]),p[1]],c=[q[0],Y(q[2]),q[1]],L=Math.hypot(c[0]-a[0],c[1]-a[1],c[2]-a[2]);if(L<0.5)continue;const reflex=false,yaw=-Math.atan2(c[2]-a[2],c[0]-a[0]),pt=Math.asin((c[1]-a[1])/L);inst(C,'ridge',fine?LOD.mid:LOD.far,(a[0]+c[0])/2,(a[1]+c[1])/2+0.02,(a[2]+c[2])/2,yaw,L,0.12,0.15,pt,mul3(col,0.9),mat===M.metal?M.metal:M.concrete)}
+  if(fine)for(const[p,q]of K.ridges){const a=[p[0],Y(p[2]),p[1]],c=[q[0],Y(q[2]),q[1]],L=Math.hypot(c[0]-a[0],c[1]-a[1],c[2]-a[2]);if(L<0.5)continue;const reflex=false,yaw=-Math.atan2(c[2]-a[2],c[0]-a[0]),pt=Math.asin((c[1]-a[1])/L);inst(C,'ridge',fine?LOD.mid:LOD.far,(a[0]+c[0])/2,(a[1]+c[1])/2+0.02,(a[2]+c[2])/2,yaw,L,0.12,0.15,pt,mul3(col,0.9),mat===M.metal?M.metal:M.concrete)}
   // водосток
   if(fine)E.forEach((e,i)=>{if(!wv[i]||ov(i)<=0)return;const a=Q[i],c=Q[(i+1)%n],L=len2(sub2(c,a)),m=mix2(a,c,0.5);inst(C,'gutter',LOD.mid,m[0]+e.o[0]*0.05,y0-0.03,m[1]+e.o[1]*0.05,-Math.atan2(e.d[1],e.d[0]),L,0.13,0.14,0,[0.33,0.34,0.35],M.metal)});
   // трубы — у глухих стен и по коньку
@@ -201,8 +201,8 @@ function details(out,C,b,R,e,seed){const r=rng(seed),W=R.w,N=R.N,yaw=-Math.atan2
   for(let k=0;k<e.nb&&k<12;k++){const g=Math.floor(e.g/Math.pow(4,k))%4;if(g<2)continue;const u=bay(k),p=at(u,0.3);if(g===2){inst(C,'box',LOD.mid,p[0],0.2,p[1],yaw,2.2,0.12,0.6,0,[0.42,0.41,0.39],M.concrete);bx(LOD.mid,u-1.22,1.62,0.05,0.24,3.1,0.1,T);bx(LOD.mid,u+1.22,1.62,0.05,0.24,3.1,0.1,T);bx(LOD.mid,u,3.3,0.08,2.95,0.26,0.18,T);bx(LOD.mid,u,3.48,0.14,3.15,0.1,0.32,T);const l=at(u+1.55,0.16);inst(C,'walllamp',LOD.fine,l[0],2.5,l[1],yaw,1,1,1,0,[0.05,0.05,0.05],M.metal)}
     const hn=at(u-1.55,0.03);inst(C,'plate',LOD.fine,hn[0],2.35,hn[1],yaw,0.34,0.24,1,0,[0.03,0.06,0.18],202,1+(seed%89))}
   // водосточная труба и табличка улицы
-  const du=0.14,dp=at(du,0.1);inst(C,'cyl',LOD.mid,dp[0],R.H/2-0.3,dp[1],0,0.11,R.H-0.7,0.11,0,r.chance(0.5)?[0.36,0.37,0.38]:mul3(R.wall,0.8),M.metal);
+  const du=0.14,dp=at(du,0.1);inst(C,'pipe',LOD.mid,dp[0],R.H/2-0.3,dp[1],0,0.11,R.H-0.7,0.11,0,r.chance(0.5)?[0.36,0.37,0.38]:mul3(R.wall,0.8),M.metal);
   if(b.street!=null&&e.L>4&&r.chance(0.5)){const s=at(0.95,0.03);inst(C,'plate',LOD.fine,s[0],2.9,s[1],yaw,0.95,0.24,1,0,[0.03,0.05,0.16],203,b.street)}
 }
 function backDetails(C,b,R,e){const r=rng(b.seed*3+Math.round(e.L*100)),W=R.w,yaw=-Math.atan2(e.d[1],e.d[0]),at=(u,o)=>add2(add2(e.a,mul2(e.d,u)),mul2(e.o,o));for(let f=1;f<R.N;f++)for(let k=0;k<e.nb;k++){const u=e.mg+(k+0.5)*e.bw,y=R.gh+(f-1)*R.fh+W.sill;if(r.chance(0.12)){const p=at(u+W.w/2+0.5,0.22);inst(C,'ac',LOD.fine,p[0],y-0.6,p[1],yaw,1,1,1,0,[0.72,0.71,0.68],M.metal)}else if(r.chance(0.05)){const p=at(u-W.w/2-0.4,0.35);inst(C,'dish',LOD.fine,p[0],y+0.6,p[1],yaw,0.8,0.8,0.8,0,[0.75,0.75,0.74],M.metal)}const p=at(u,0.07);inst(C,'box',LOD.fine,p[0],y-0.05,p[1],yaw,W.w+0.2,0.08,0.2,0,mul3(R.trim,0.8),M.concrete)}
-  const dp=at(0.2,0.1);inst(C,'cyl',LOD.fine,dp[0],R.H/2-0.2,dp[1],0,0.11,R.H-0.5,0.11,0,[0.34,0.35,0.36],M.metal)}
+  const dp=at(0.2,0.1);inst(C,'pipe',LOD.fine,dp[0],R.H/2-0.2,dp[1],0,0.11,R.H-0.5,0.11,0,[0.34,0.35,0.36],M.metal)}

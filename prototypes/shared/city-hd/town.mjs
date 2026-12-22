@@ -23,7 +23,7 @@ export function* buildTown(desc,opt){
   // улицы: сначала из редактора, затем из окружения
   const segs=[],nameId=new Map(),nid=(n)=>{if(!n)return null;if(!nameId.has(n)){nameId.set(n,T.names.length);T.names.push(n)}return nameId.get(n)};
   for(const s of desc.segments||[]){const a=S(s.a),b=S(s.b);if(len2(sub2(a,b))>0.3)segs.push({a,b,w:W,cw:W-SW,main:true,name:nid(s.name)})}
-  const nMain=segs.length,ctx=desc.ctx;if(ctx)for(const s of ctx.s)segs.push({a:s.a,b:s.b,w:s.w,cw:s.cw,main:false,kind:s.k,name:null});
+  const nMain=segs.length,ctx=desc.ctx;const bridges=[];if(ctx)for(const s of ctx.s){if(s.bridge)bridges.push(s);else segs.push({a:s.a,b:s.b,w:s.w,cw:s.cw,main:false,kind:s.k,name:null})}
   const bb=[Infinity,Infinity,-Infinity,-Infinity];const grow=(p)=>{bb[0]=Math.min(bb[0],p[0]);bb[1]=Math.min(bb[1],p[1]);bb[2]=Math.max(bb[2],p[0]);bb[3]=Math.max(bb[3],p[1])};
   for(let i=0;i<nMain;i++){grow(segs[i].a);grow(segs[i].b)}
   // дома
@@ -31,26 +31,30 @@ export function* buildTown(desc,opt){
   (desc.buildings||[]).forEach((b,i)=>{const o={floors:Math.max(1,b.floors||1),style:b.style,type:b.type||'res',main:true,fh:4,seed:b.seed!=null?b.seed:i*7+3,bad:b.bad};if(b.outline&&b.outline.length>=3)push(b.outline.map(S),o);else(b.parts||[]).forEach((q)=>push(q.map(S),Object.assign({},o)))});
   for(const b of B)for(const p of b.P)grow(p);
   if(!isFinite(bb[0])){bb[0]=bb[1]=-60;bb[2]=bb[3]=60}T.bounds=bb.slice();
-  if(ctx)for(const b of ctx.b){const c=b.P[0],d=Math.max(bb[0]-c[0],c[0]-bb[2],bb[1]-c[1],c[1]-bb[3]);if(opt.ctxR&&d>opt.ctxR)continue;push(b.P,{floors:b.f,type:'res',main:false,near:d<(opt.nearR==null?140:opt.nearR),fh:3.35,seed:B.length*5+11,style:null})}
+  if(ctx)for(const b of ctx.b){const c=b.P[0];if(!c)continue;const d=Math.max(bb[0]-c[0],c[0]-bb[2],bb[1]-c[1],c[1]-bb[3]);if(opt.ctxR&&d>opt.ctxR)continue;push(b.P,{floors:b.f,type:'res',main:false,near:d<(opt.nearR==null?140:opt.nearR),fh:3.35,seed:B.length*5+11,style:null})}
   for(const b of B)b.h=b.floors*b.fh;
   const occ=new Grid2(16);for(const b of B)occ.add(b.P);T.houses=B;
   yield ['Улицы',0.04];
   // ---------- кромки улиц ----------
   const field=new RoadField(segs,24),step=ctx?2.6:Math.min(2.2,W*0.4),cont=field.contours(step),blocks=[],outer=[];for(const P of cont)(area2(P)>0?blocks:outer).push(P);T.field=field;
   yield ['Кварталы',0.12];
-  const far=opt.far||4200,mid=[(bb[0]+bb[2])/2,(bb[1]+bb[3])/2],R0=[[mid[0]-far,mid[1]-far],[mid[0]+far,mid[1]-far],[mid[0]+far,mid[1]+far],[mid[0]-far,mid[1]+far]];
+  const far=opt.far||16000,mid=[(bb[0]+bb[2])/2,(bb[1]+bb[3])/2],R0=[[mid[0]-far,mid[1]-far],[mid[0]+far,mid[1]-far],[mid[0]+far,mid[1]+far],[mid[0]-far,mid[1]+far]];
   const ground=out.at(mid[0],mid[1],2);T.mid=mid;
   // внешние земли — плоскость с вырезом по городу
-  {const t=triangulate(R0,outer.map((P)=>P.slice()));tris(ground.S,t.pts,t.idx,KERB,G.field,rgb('#6E7A48'),0,0)}
+  // отдельная сеть улиц внутри квартала — вырез в нём, а не во внешней земле
+  const holes=new Map(),outside=[];for(const O of outer){let best=null,ba=Infinity;for(const Q of blocks){const a=area2(Q);if(a<ba&&a>-area2(O)&&pip(O[0],Q)){best=Q;ba=a}}if(best){if(!holes.has(best))holes.set(best,[]);holes.get(best).push(O)}else outside.push(O)}
+  // внешняя земля — сплошной слой чуть ниже города, от края тротуара к ней — пологая кромка
+  tris(ground.F,R0,[0,1,2,0,2,3],-0.04,G.field,rgb('#6E7A48'),0,0);
+  for(const P of outside){const q=offset(P,-1.6);P.forEach((a,i)=>{const j=(i+1)%P.length,b=P[j],m=mix2(a,b,0.5);quad(out.at(m[0],m[1],1).S,V(q[j],-0.06),V(q[i],-0.06),V(a,KERB),V(b,KERB),q[j],q[i],a,b,G.field,rgb('#6E7A48'),0,0,[0,1,0])})}
   for(const P of outer){const t=triangulate(P);tris(ground.S,t.pts,t.idx,0,M.asphalt,ASPH,0,0)}
   if(!outer.length&&segs.length){}
   const swAt=(p)=>{field.at(p[0],p[1]);const s=segs[field.i];return s?s.w-s.cw:SW};
-  const parks=(ctx&&ctx.p)||[],isPark=(c)=>parks.some((P)=>pip(c,P));
+  const parks=(ctx&&ctx.p)||[];
   const built2=(P)=>P.built||0;
   blocks.concat(outer).forEach((P,bi)=>{const inner=bi<blocks.length,main=(()=>{for(const p of P){field.at(p[0],p[1]);const s=segs[field.i];if(s&&s.main)return true}return false})();const info=sidewalk(out,P,swAt,main,field,segs);
-    if(inner){const c=centroid(P),ch=out.at(c[0],c[1],main?0:1),ar=area2(P),pk=isPark(c),t=triangulate(P),r=rng(bi*31+7);const built=B.length?blockBuilt(P,B):0;P.built=built;P.park=pk;
+    if(inner){const c=centroid(P),ch=out.at(c[0],c[1],main?0:1),ar=area2(P),pk=false,hl=holes.get(P),t=triangulate(P,hl),r=rng(bi*31+7),ok=!hl||Math.abs(triArea(t)-ar-hl.reduce((q,h)=>q+area2(h),0))<0.01*ar+2;const built=B.length?blockBuilt(P,B):0;P.built=built;P.park=pk;
       // пустой квартал — трава, застроенный — двор
-      tris(ch.S,t.pts,t.idx,KERB-0.012,pk||built<0.02?G.park:G.yard,pk||built<0.02?rgb('#6C7A44'):mul3(rgb('#8E877B'),r.range(0.85,1.1)),Math.floor(r()*255),Math.floor(255*(built<0.12?0.85:r.range(0.25,0.7))),(p)=>p)}
+      tris(ok?ch.S:ch.F,t.pts,t.idx,ok?KERB-0.012:-0.02,pk||built<0.02?G.park:G.yard,pk||built<0.02?rgb('#6C7A44'):mul3(rgb('#8E877B'),r.range(0.85,1.1)),Math.floor(r()*255),Math.floor(255*(built<0.12?0.85:r.range(0.25,0.7))),(p)=>p)}
     // мощение от тротуара до стен домов
     if(inner&&main&&built2(P)>0.08){const q=offset(P,-Math.min(3.2,area2(P)/perim(P)*0.8));if(simple(q)&&area2(q)>0){const n=P.length;for(let i=0;i<n;i++){const j=(i+1)%n,a=P[i],b=P[j],d=nrm2(sub2(b,a)),o=outN(d),uv=(p)=>[dot2(sub2(p,a),d),dot2(sub2(p,a),o)],m=mix2(a,b,0.5);quad(out.at(m[0],m[1]).S,V(q[j],KERB),V(q[i],KERB),V(a,KERB),V(b,KERB),uv(q[j]),uv(q[i]),uv(a),uv(b),M.pavers,mul3(PAVE,0.94),1,0,[0,1,0])}}}
     if(info.path.length>2)T.paths.push({P:info.path,main,len:perim(info.path)})});
@@ -62,10 +66,18 @@ export function* buildTown(desc,opt){
   for(const b of B){if(b.main){field.at(b.c[0],b.c[1]);const s=segs[nearSeg(segs,field,b.c)];b.street=s?s.name:null}
     b.lv=b.main||b.near?0:1;buildHouse(out,b,env);if(++done%60===0)yield ['Дома',0.24+0.5*done/B.length]}
   yield ['Деревья и фонари',0.76];
-  if(ctx&&ctx.w)for(const P of ctx.w){const c=centroid(P),t=triangulate(P.o,P.h);tris(ground.S,t.pts,t.idx,KERB+0.05,G.water,[0.05,0.07,0.06],0,0)}
+  if(ctx)surround(out,ctx,ground,bridges,segs,field);
   props(out,T,segs,nMain,field,occ,blocks,B,SW,ctx,opt,W);
   yield ['Готово',0.9];return T}
 const ASPH=rgb('#6B6A69');
+// вода, парки, мосты, крепостные стены и трамвайные пути из окружения
+function surround(out,ctx,ground,bridges,segs,field){for(const P of ctx.w){const t=triangulate(P.o,P.h);tris(ground.S,t.pts,t.idx,KERB+0.22,G.water,[0.05,0.07,0.06],0,0)}
+  for(const P of ctx.p){const c=centroid(P),t=triangulate(P);tris(out.at(c[0],c[1],2).D,t.pts,t.idx,KERB+0.006,G.park,rgb('#6C7A44'),0,0)}
+  const strip=(S,a,b,o,h0,h1,mat,col,uv0)=>{const L=len2(sub2(b,a));quad(S,V(b,h0),V(a,h0),V(a,h1),V(b,h1),[uv0+L,h0],[uv0,h0],[uv0,h1],[uv0+L,h1],mat,col,0,0,[o[0],0,o[1]])};
+  for(const s of bridges){const d=nrm2(sub2(s.b,s.a)),n=outN(d),w=s.w,h=1.3,at=(p,t)=>add2(p,mul2(n,t)),S=out.at(s.a[0],s.a[1],1).S,L=len2(sub2(s.b,s.a));quad(S,V(at(s.b,-w),h),V(at(s.a,-w),h),V(at(s.a,w),h),V(at(s.b,w),h),[L,0],[0,0],[0,2*w],[L,2*w],M.asphalt,ASPH,0,0,[0,1,0]);for(const g of [-1,1]){const a=at(s.a,g*w),b=at(s.b,g*w),o=mul2(n,g);strip(S,a,b,o,-0.2,h+0.95,M.concrete,rgb('#A8A49B'),0);strip(S,at(s.a,g*(w-0.3)),at(s.b,g*(w-0.3)),mul2(o,-1),h,h+0.95,M.concrete,rgb('#A8A49B'),0);quad(S,V(b,h+0.95),V(a,h+0.95),V(at(s.a,g*(w-0.3)),h+0.95),V(at(s.b,g*(w-0.3)),h+0.95),[L,0],[0,0],[0,.3],[L,.3],M.concrete,rgb('#B4B0A7'),0,0,[0,1,0])}}
+  const WL=rgb('#A08A72');for(const P of ctx.f){let u=0;for(let i=0;i+1<P.length;i++){const a=P[i],b=P[i+1],L=len2(sub2(b,a));if(L<0.4)continue;const d=nrm2(sub2(b,a)),n=outN(d),S=out.at(a[0],a[1],1).S,h=6.2,w=0.9,a1=add2(a,mul2(d,-w*0.6)),b1=add2(b,mul2(d,w*0.6)),at=(p,t)=>add2(p,mul2(n,t));for(const g of [-1,1])strip(S,at(a1,g*w),at(b1,g*w),mul2(n,g),0,h,M.brick,WL,u);strip(S,at(a1,-w),at(a1,w),mul2(d,-1),0,h,M.brick,WL,0);strip(S,at(b1,-w),at(b1,w),d,0,h,M.brick,WL,0);quad(S,V(at(b1,-w),h),V(at(a1,-w),h),V(at(a1,w),h),V(at(b1,w),h),[L,0],[0,0],[0,2*w],[L,2*w],M.ashlar,rgb('#B3A792'),0,0,[0,1,0]);u+=L}}
+  for(const P of ctx.r)for(let i=0;i+1<P.length;i++){const a=P[i],b=P[i+1],L=len2(sub2(b,a));if(L<0.3)continue;const n=outN(nrm2(sub2(b,a))),D=out.at(a[0],a[1],1).D;for(const g of [-0.5,0.5]){const q=(p,t)=>V(add2(p,mul2(n,t)),0.013);quad(D,q(b,g-0.045),q(a,g-0.045),q(a,g+0.045),q(b,g+0.045),[L,0],[0,0],[0,.09],[L,.09],205,[0.16,0.155,0.15],0,0,[0,1,0])}}}
+const triArea=(t)=>{let s=0;for(let i=0;i<t.idx.length;i+=3){const a=t.pts[t.idx[i]],b=t.pts[t.idx[i+1]],c=t.pts[t.idx[i+2]];s+=Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))/2}return s};
 function nearSeg(segs,field,c){let r=6;for(;r<40;r+=6)for(let a=0;a<8;a++){const p=[c[0]+Math.cos(a*0.785)*r,c[1]+Math.sin(a*0.785)*r];if(field.at(p[0],p[1])<0.3&&field.i>=0)return field.i}return -1}
 function blockBuilt(P,B){const b=bbox2(P);let s=0;for(const h of B){const c=h.c;if(c[0]<b[0]||c[0]>b[2]||c[1]<b[1]||c[1]>b[3]||!pip(c,P))continue;s+=area2(h.P)}return s/Math.max(1,area2(P))}
 
@@ -139,7 +151,8 @@ function props(out,T,segs,nMain,field,occ,blocks,B,SW,ctx,opt,W){const tree=(p,v
     for(let q=0;q<n;q++){const p=[r.range(bx[0],bx[2]),r.range(bx[1],bx[3])];if(!pip(p,P)||polyDist(p,P)<(P.park?1.5:3))continue;const v=P.park?r.pick([1,3,3,1,0]):r.pick([0,1,2,2]);if(!occ.free(p,P.park?3:2.4)||!take(p,P.park?2.2:1.8))continue;tree(p,v,r.range(0.8,1.15),bi*1000+q)}
     // сараи и машины во дворе
     if(main&&P.built>0.1){const m=Math.floor(ar/900);for(let q=0;q<m;q++){const p=[r.range(bx[0],bx[2]),r.range(bx[1],bx[3])];if(!pip(p,P)||polyDist(p,P)<4||!occ.free(p,2.6)||!take(p,2.4))continue;inst(out.at(...p),'car_'+r.pick(['hatch','sedan','suv']),LOD.mid,p[0],KERB,p[1],r()*6.283,1,1,1,0,rgb(r.pick(CARCOL)),205)}}});
-  if(ctx&&ctx.t)for(let i=0;i+1<ctx.t.length;i+=2){const p=[ctx.t[i],ctx.t[i+1]];if(field.at(p[0],p[1])<-4||!occ.free(p,1)||!take(p,1.4))continue;tree(p,[0,1,2,3,4][Math.floor(hash2(i,2)*5)],0.95,i+90000)}
+  if(ctx){ctx.t.forEach((p,i)=>{if(field.at(p[0],p[1])<-4||!occ.free(p,1)||!take(p,1.4))return;tree(p,[0,1,1,3,2][Math.floor(hash2(i,2)*5)],1,i+90000)});const lim=opt.parkTrees==null?5200:opt.parkTrees;let made=0;
+    ctx.p.map((P,i)=>[P,i,area2(P)]).sort((a,b)=>b[2]-a[2]).forEach(([P,i,ar])=>{const r=rng(i*57+1),bx=bbox2(P),n=Math.floor(ar*(P.wood?0.022:0.0062)*((bx[2]-bx[0])*(bx[3]-bx[1])/ar));for(let q=0;q<n&&made<lim;q++){const p=[r.range(bx[0],bx[2]),r.range(bx[1],bx[3])];if(!P.wood&&hash2(Math.floor(p[0]/34)+i,Math.floor(p[1]/34))<0.42)continue;if(!pip(p,P)||field.at(p[0],p[1])<1.2||!occ.free(p,3)||!take(p,P.wood?1.9:2.3))continue;made++;tree(p,r.pick([1,3,3,1,0,4]),r.range(0.85,1.25),i*400+q)}})}
   // деревья на внешних землях, если окружения нет
   if(!ctx&&opt.trees!==0){const r=rng(99),b=T.bounds,k=opt.outTrees==null?900:opt.outTrees;for(let i=0;i<k;i++){const a=r()*6.283,q=Math.pow(r(),0.8),R=Math.max(b[2]-b[0],b[3]-b[1])/2,p=[T.mid[0]+Math.cos(a)*(R*0.9+q*700),T.mid[1]+Math.sin(a)*(R*0.9+q*700)];const cl=hash2(Math.floor(p[0]/60),Math.floor(p[1]/60));if(cl<0.55)continue;if(field.at(p[0],p[1])<6||!occ.free(p,3)||blocks.some((P)=>pip(p,P))||!take(p,2.2))continue;tree(p,r.pick([0,1,1,3]),r.range(0.8,1.3),i+5000)}}
 }
