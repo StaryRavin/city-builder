@@ -12,17 +12,17 @@ import {LOD,wallQuad,wallPoly,face,quad,tris,inst} from './out.mjs';
 // признаки фасада (биты)
 export const B={win:1,street:2,rust:4,quoin:8,pilaster:16,blind:32,belt:64,curtain:128,back:256,frieze:512,hoodAlt:1024,shutterBox:2048,peel:4096,plainTop:8192,small:16384};
 export const PAL=[// палитра стилей редактора: стена, отделка, цоколь, крыша
-{wall:'#D6B36A',trim:'#F1EADB',plinth:'#A08860',roof:'#9C5238',kind:'classic',mat:M.plaster,roofMat:M.tiles},
+{wall:'#CDB37E',trim:'#E9E1D0',plinth:'#9A8769',roof:'#8A5442',kind:'classic',mat:M.plaster,roofMat:M.tiles},
 {wall:'#DCCBB2',trim:'#F5EFE4',plinth:'#8F7A6A',roof:'#454A50',kind:'grand',mat:M.plaster,roofMat:M.metal},
-{wall:'#BFC29A',trim:'#ECEADB',plinth:'#8A8E70',roof:'#8E4C36',kind:'interwar',mat:M.stucco,roofMat:M.tiles},
+{wall:'#BFC29A',trim:'#ECEADB',plinth:'#8A8E70',roof:'#7F4E3F',kind:'interwar',mat:M.stucco,roofMat:M.tiles},
 {wall:'#A7AAC2',trim:'#CDCFDD',plinth:'#73768C',roof:'#6C6F78',kind:'office',mat:M.plaster,roofMat:M.membrane},
-{wall:'#9C4A38',trim:'#EEE6D8',plinth:'#CFC4B2',roof:'#3D5A4C',kind:'brick',mat:M.brick,roofMat:M.metal},
-{wall:'#CF9080',trim:'#F2E8DE',plinth:'#A48C78',roof:'#93503A',kind:'classic',mat:M.plaster,roofMat:M.tiles},
+{wall:'#8C4A3B',trim:'#E2D8C8',plinth:'#BEB3A2',roof:'#4A5F55',kind:'brick',mat:M.brick,roofMat:M.metal},
+{wall:'#C29A8A',trim:'#E8DED2',plinth:'#9C8878',roof:'#83503F',kind:'classic',mat:M.plaster,roofMat:M.tiles},
 {wall:'#C6C0B6',trim:'#E8E3DA',plinth:'#807A72',roof:'#77797C',kind:'interwar',mat:M.plaster,roofMat:M.membrane},
-{wall:'#BF9468',trim:'#EADDC9',plinth:'#7E6452',roof:'#A05A40',kind:'brick',mat:M.brick,roofMat:M.tiles}];
+{wall:'#BF9468',trim:'#EADDC9',plinth:'#7E6452',roof:'#875546',kind:'brick',mat:M.brick,roofMat:M.tiles}];
 // краски старого города для окружающей застройки
 const TOWN=['#D9CDB6','#CDBFA5','#C9B48C','#D8C39A','#BFB3A2','#CFC8BC','#B9A98F','#D4B9A0','#C7A58C','#B8B4A6','#DAD4C8','#A99C8A','#C4B7A0','#D2C6AE','#B7A48A','#C8BBAE','#D9D0BE','#AFA79A'];
-const TILE=['#A2573C','#93503A','#AD6547','#8A4A38','#B06A4C','#7E4536','#9B5E48'];
+const TILE=['#8D5644','#7E4C3E','#96624D','#774538','#9A6A54','#6B4338','#875848','#70503F','#8F6B58'];
 const FRAMES=['#F2EFE8','#F2EFE8','#EDE6D6','#6B4A34','#5A3F2E','#E9E9E6','#3C4A44','#8A6A50'];
 const SHUT=['#E9E4D8','#D8D2C4','#C9C4B8','#B9A98C','#8C9A86','#A8A49C','#F0EEE8'];
 const pk=(h)=>parseInt(h.slice(1),16);
@@ -31,7 +31,7 @@ function recipe(b){const r=rng(b.seed),N=b.floors,ctx=!b.main;let p,kind;
   else{const t=r();kind=N<=2?'small':N<=5?(t<0.42?'classic':t<0.72?'interwar':t<0.86?'brick':'grand'):(t<0.5?'interwar':t<0.72?'classic':t<0.92?'panel':'office');p={wall:r.pick(TOWN),trim:'#E9E2D4',plinth:'#8A8074',roof:r.pick(TILE),mat:kind==='brick'?M.brick:r.chance(0.3)?M.stucco:M.plaster,roofMat:M.tiles};if(kind==='brick')p.wall=r.pick(['#8E4634','#9C5440','#A8735A','#B58A62','#7C3F32'])}
   if(b.type==='com'&&N>=2&&kind!=='office')kind=r.chance(0.5)?'interwar':kind;if(b.type==='work')kind=N<=2?'hall':'office';
   if(N<=2&&kind!=='hall'&&kind!=='office')kind='small';
-  const R={r,kind,N,mat:p.mat,wall:mix3(mul3(rgb(p.wall),r.range(0.86,1.06)),[0.45,0.42,0.38],r.range(0,0.14)),trim:mul3(rgb(p.trim),r.range(0.84,1)),plinth:mul3(rgb(p.plinth),r.range(0.8,1)),roof:mul3(rgb(p.roof),r.range(0.85,1.1)),roofMat:p.roofMat,frame:r.pick(FRAMES),shut:r.pick(SHUT)};
+  const R={r,kind,N,mat:p.mat,wall:mix3(mul3(rgb(p.wall),r.range(0.84,1.04)),[0.46,0.42,0.37],r.range(0.05,0.32)),trim:mul3(rgb(p.trim),r.range(0.84,1)),plinth:mul3(rgb(p.plinth),r.range(0.8,1)),roof:mix3(mul3(rgb(r.chance(0.6)&&p.roofMat===M.tiles?r.pick(TILE):p.roof),r.range(0.8,1.12)),[0.16,0.14,0.12],r.range(0,0.28)),roofMat:p.roofMat,frame:r.pick(FRAMES),shut:r.pick(SHUT)};
   const FH=b.fh||4;R.H=N*FH;
   // bw — шаг окон, w — ширина, h — высота, sill — подоконник, dep — глубина ниши, arch — подъём арки
   const W={classic:{bw:3.0,w:1.24,h:2.3,sill:0.82,dep:0.24,mull:1,tr:0.72,sur:0.17,hood:2,bits:B.belt|B.frieze|B.rust},
@@ -68,7 +68,7 @@ export class Neigh{constructor(list){this.c=12;this.h=new Map();list.forEach((b,
 }
 
 export function buildHouse(out,b,env){
-  const P=b.P,n=P.length,R=recipe(b),r=R.r,C=out.at(b.c[0],b.c[1]),H=R.H,fine=b.main||b.near,N=R.N,W=R.w,top=H+R.par;
+  const P=b.P,n=P.length,R=recipe(b),r=R.r,C=out.at(b.c[0],b.c[1],b.lv||0),H=R.H,fine=b.main||b.near,N=R.N,W=R.w,top=H+R.par;
   // роли сторон
   const E=P.map((a,i)=>{const c=P[(i+1)%n],L=len2(sub2(c,a)),d=nrm2(sub2(c,a)),o=outN(d),m=mix2(a,c,0.5);const cv=env.neigh.cover(b.i,a,c);let role=cv.f>0.55?'party':'back';
     if(role==='back'){for(const k of [0.8,3,6])if(env.field.at(m[0]+o[0]*k,m[1]+o[1]*k)<0.05){role='street';break}}return {a,b:c,L,d,o,m,role,cv}});
@@ -133,7 +133,7 @@ function pitched(out,C,b,R,E,y0,ov,fine){const P=b.P,n=P.length,r=R.r,S=C.S,wv=E
   while(made<nc&&cand.length){const[c,an]=cand.splice(Math.floor(r()*cand.length),1)[0];const h=hAt(c[0],c[1]);if(h==null)continue;made++;const w=r.range(0.7,1.5),d=r.range(0.45,0.6),tp=Math.max(h+0.9,Math.min(Y(K.t)+0.7,h+1.9)),cc=r.chance(0.55)?bri:pl,mm=cc===bri?M.brick:M.plaster;inst(C,'box',LOD.far,c[0],(h-0.8+tp)/2,c[1],-an,w,tp-h+0.8,d,0,cc,mm);inst(C,'box',LOD.mid,c[0],tp+0.05,c[1],-an,w+0.14,0.1,d+0.14,0,[0.45,0.43,0.40],M.concrete);if(fine){const k=w>1?3:2;for(let j=0;j<k;j++){const o=(j-(k-1)/2)*0.36;inst(C,'cyl',LOD.mid,c[0]+Math.cos(an)*o,tp+0.3,c[1]+Math.sin(an)*o,0,0.2,0.42,0.2,0,rgb(r.pick(TILE)),M.concrete)}}}
   // слуховые окна и мансардные люки на уличных скатах
   if(fine)for(const f of K.faces){const e=E[f.e];if(!wv[f.e]||e.L<5)continue;const st=e.role==='street';if(man){const k=Math.max(1,Math.round((e.L-1)/3.1));for(let j=0;j<k;j++){const u=(j+0.5)/k*e.L;const p=add2(add2(e.a,mul2(e.d,u)),mul2(e.o,-0.12));if(st)dormer(out,C,b,R,e,p,y0+0.35,1.35,1.75,0.9,mat,col)}continue}
-    if(R.kind==='hall')continue;const dep=K.t;if(st&&dep>4.2&&r.chance(0.32)){const k=Math.max(1,Math.floor(e.L/r.range(4.5,7)));for(let j=0;j<k;j++){const u=(j+0.5)/k*e.L,ins=1.4,p=add2(add2(e.a,mul2(e.d,u)),mul2(e.o,-ins+0.4));const h=hAt(p[0]-e.o[0]*0.4,p[1]-e.o[1]*0.4);if(h==null)continue;if(hAt(p[0]-e.o[0]*2.4,p[1]-e.o[1]*2.4)==null)continue;dormer(out,C,b,R,e,p,h-0.15,1.3,1.45,1.5/tan*0.9+0.4,mat,col)}}
+    if(R.kind==='hall')continue;const dep=K.t;if(st&&dep>4.2&&r.chance(0.32)){const k=Math.max(1,Math.floor(e.L/r.range(4.5,7)));for(let j=0;j<k;j++){const u=(j+0.5)/k*e.L,ins=1.4,p=add2(add2(e.a,mul2(e.d,u)),mul2(e.o,-ins+0.4));const h=hAt(p[0]-e.o[0]*0.4,p[1]-e.o[1]*0.4);if(h==null)continue;const dp=(1.45+0.42)/tan,hb=hAt(p[0]-e.o[0]*(dp+0.3),p[1]-e.o[1]*(dp+0.3));if(hb==null||hb<h-0.15+1.86)continue;dormer(out,C,b,R,e,p,h-0.15,1.3,1.45,dp-0.35,mat,col)}}
     else if(dep>3.4&&r.chance(0.5)){const k=r.int(1,Math.max(1,Math.floor(e.L/4)));for(let j=0;j<k;j++){const u=r.range(0.12,0.88)*e.L,ins=r.range(1.6,Math.max(1.7,dep*0.7)),p=add2(add2(e.a,mul2(e.d,u)),mul2(e.o,-ins));const h=hAt(p[0],p[1]);if(h==null)continue;const nn=[-e.d[1],e.d[0]];if(Math.abs(h-Y(dot2(sub2(p,Q[f.e]),nn)))>0.05)continue;const yaw=-Math.atan2(e.d[1],e.d[0]);inst(C,'velux',LOD.mid,p[0],h+0.03,p[1],yaw,0.8,0.1,1.2,Math.atan(tan),[0.25,0.26,0.27],M.metal)}}}
   if(fine&&r.chance(0.55)){const c=b.c,h=hAt(c[0],c[1]);if(h!=null)inst(C,'antenna',LOD.mid,c[0]+r.range(-1,1),h,c[1]+r.range(-1,1),r()*6,1,r.range(1.8,3),1,0,[0.4,0.4,0.4],M.metal)}
 }

@@ -26,7 +26,7 @@ in vec3 vP;in vec2 vT;in vec3 vN;in vec4 vC;flat in uvec4 vM;in vec3 vL;
 uniform sampler2D uNoise;uniform sampler2D uText;layout(location=0) out vec4 oC;
 vec3 nmap(vec3 N,vec2 uv,vec2 n){vec3 dx=dFdx(vP),dy=dFdy(vP);vec2 ux=dFdx(uv),uy=dFdy(uv);vec3 px=cross(dy,N),py=cross(N,dx);vec3 T=px*ux.x+py*uy.x,B=px*ux.y+py*uy.y;float m=inversesqrt(max(max(dot(T,T),dot(B,B)),1e-14));return normalize(T*m*n.x+B*m*n.y+N*sqrt(max(.05,1.-dot(n,n))));}
 float bc(float d,float w,float f){return clamp((min(d+.5*f,w)-max(d-.5*f,-w))/f,0.,1.);}
-void main(){int m=int(vM.x),fl=int(vM.y),ex=int(vM.z);vec3 N=normalize(vN);vec3 V=normalize(uCam.xyz-vP);if(dot(N,V)<0.)N=-N;Surf s=surf(vP,N);float a=1.;vec2 uv=vT;float fm=max(length(fwidth(uv)),1e-4);
+void main(){int m=int(vM.x),fl=int(vM.y),ex=int(vM.z);vec3 N=normalize(vN);vec3 V=normalize(uCam.xyz-vP);if(dot(N,V)<0.)N=-N;Surf s=surf(vP,N);float a=1.;vec2 uv=vT;if(m==15)uv*=2.4;float fm=max(length(fwidth(uv)),1e-4);
  vec4 mn=texture(uNoise,vP.xz*.017+vP.y*.011),md=texture(uNoise,vP.xz*.13+vec2(vP.y*.05));
  if(m<200){vec4 t=matA(uv,m),n=matN(uv,m);vec3 alb=mix(t.rgb,t.rgb*vC.rgb,t.a);s.rough=n.w;s.ao=n.z;s.N=nmap(N,uv,n.xy*smoothstep(.16,.015,fm));alb*=.82+.36*mn.r;
   if(m==${M.tiles}){alb*=mix(1.,.62,smoothstep(.55,.8,md.r)*.8);alb=mix(alb,alb*vec3(.80,.92,.70),smoothstep(.62,.8,mn.g)*.5);s.f0=.03;}
@@ -51,6 +51,21 @@ void main(){int m=int(vM.x),fl=int(vM.y),ex=int(vM.z);vec3 N=normalize(vN);vec3 
   else if(k==2){al=max(bc(y-1.0,.022,f),max(bc((fract(y/.16)-.5)*.16,.011,f)*step(.1,y),bc((fract(q.x/1.1+.5)-.5)*1.1,.018,f)));}
   else al=max(.9*step(.08,y)*step(y,.92),bc(y-1.0,.022,f));
   a=al;if(a<.03)discard;s.alb=vC.rgb;s.rough=.5;s.f0=.05;}
+ else if(m==220){// двор: бетон, земля и трава пятнами
+  vec4 n1=texture(uNoise,vP.xz*.0105+vec2(float(fl)*.13,.2)),n2=texture(uNoise,vP.xz*.063);float k=n1.r*.72+n2.g*.28,gr=float(ex)/255.;float gk=smoothstep(.0,.05,k-(1.-gr*.75)+.12),dk=smoothstep(.0,.07,n1.b*.7+n2.r*.3-.52)*(1.-gk);
+  vec4 c=matA(vP.xz,14),d=matA(vP.xz,12),g=matA(vP.xz,11);vec4 cn=matN(vP.xz,14),gn=matN(vP.xz,11);vec3 al=mix(c.rgb*vC.rgb*.80,d.rgb*vec3(.23,.17,.115),dk);al=mix(al,g.rgb*mix(vec3(.105,.135,.038),vec3(.17,.155,.055),n2.b),gk);s.alb=al*(.75+.5*n2.r);s.N=nmap(N,vP.xz,mix(cn.xy,gn.xy,gk)*smoothstep(.16,.015,fm));s.ao=mix(cn.z,gn.z,gk);s.rough=.95;}
+ else if(m==221){// мостовая: колеи, заплаты, пятна масла на стоянках; uv: вдоль, поперёк
+  float hw=float(fl)/20.;vec4 t=matA(uv,8),n=matN(uv,8);float x=abs(uv.y);float lane=(hw>4.2?hw-2.05:hw)*.5;float tr=exp(-pow((abs(x-lane)-.78)/.30,2.));vec4 w=texture(uNoise,vec2(uv.x*.018+float(ex)*.07,uv.y*.11)),w2=texture(uNoise,uv*.09);
+  vec3 al=t.rgb*vC.rgb*(.90+.22*mn.r);al*=1.-.13*tr*(.6+.8*w.r);float pt=step(.80,texture(uNoise,floor(vec2(uv.x*.11+float(ex),uv.y*.42))*.173).r)*.0;float oil=smoothstep(.62,.85,w2.g)*step(hw-2.1,x);al*=1.-.35*oil;al*=mix(1.,.80,smoothstep(.55,.72,w.g));al*=mix(1.,.78,smoothstep(hw-.35,hw,x));
+  s.alb=al;s.N=nmap(N,uv,n.xy*smoothstep(.12,.012,fm));s.ao=n.z;s.rough=mix(n.w,.62,tr*.35);s.f0=.035;}
+ else if(m==222){// краска: протёрта колёсами
+  vec4 w=texture(uNoise,uv*.33),w2=texture(uNoise,uv*1.7);float k=w.r*.6+w2.g*.4;a=.92*smoothstep(.22,.42,k+.12-float(ex)/400.);s.alb=vC.rgb*(.8+.25*w2.r)*matA(uv,8).rgb*.95;s.rough=.7;if(a<.02)discard;}
+ else if(m==223){s.alb=vec3(.42,.62,.22);a=.34;}
+ else if(m==224){// вода
+  vec2 q=vP.xz;float t=uCam.w;vec2 n=(texture(uNoise,q*.021+t*.006).rg-.5)+(texture(uNoise,q*.083-t*.011).gb-.5)*.6;n*=.10*smoothstep(3000.,100.,length(uCam.xyz-vP))+.012;s.N=normalize(vec3(n.x,1.,n.y));s.alb=vec3(.030,.045,.034);s.rough=.09;s.f0=.025;s.trace=0;}
+ else if(m==225||m==226){// трава парка и полей
+  vec4 n1=texture(uNoise,vP.xz*.0062),n2=texture(uNoise,vP.xz*.047),n3=texture(uNoise,vP.xz*.0011);vec4 g=matA(vP.xz,11),gn=matN(vP.xz,11);vec3 c=mix(vec3(.088,.125,.034),vec3(.165,.160,.052),n1.r*.6+n2.g*.4);if(m==226){float f=n3.r*.7+n1.g*.3;c=mix(c,vec3(.23,.185,.082),smoothstep(.52,.60,f)*.8);c=mix(c,vec3(.050,.082,.026),smoothstep(.40,.30,f)*.8);}
+  s.alb=c*mix(vec3(1.),g.rgb,smoothstep(.5,.05,fm))*(.78+.44*n2.r);s.N=nmap(N,vP.xz,gn.xy*smoothstep(.16,.015,fm));s.ao=mix(1.,gn.z,smoothstep(.3,.03,fm));s.rough=.95;s.trans=.1;}
  float nl=dot(s.Ng,uSun.xyz);s.sh=nl>-.05||s.trans>0.?sunShadow(vP,s.Ng*sign(nl+.0001)):0.;
  oC=vec4(fogged(shade(s),vP),a);}`;
 // тени: только глубина

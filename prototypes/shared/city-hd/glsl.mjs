@@ -43,7 +43,7 @@ vec3 volC(vec3 P){return vec3((P.x-uVol0.x)*uVol1.x,(P.z-uVol0.z)*uVol1.z,pow(cl
 // доля открытого неба для поверхности с нормалью N и отражённый свет
 void ambientAt(vec3 P,vec3 N,out vec3 amb,out float occ){vec3 c=volC(P);vec2 e=min(c.xy,1.-c.xy);float k=smoothstep(0.,.03,min(e.x,e.y));
  vec4 a=texture(uVolA,c);vec3 b=texture(uVolB,c).rgb;a=mix(vec4(0.,.55,0.,.62),a,k);b=mix(vec3(.05,.045,.04)*uSunC.rgb*.6,b,k);
- occ=clamp(a.w*(.92+.8*dot(N,a.xyz)),.03,1.);amb=shIrr(N)*occ+b*(1.05-.5*occ);}
+ occ=clamp(a.w*(.92+.8*dot(N,a.xyz)),.03,1.);amb=(shIrr(N)*occ+b*(1.05-.5*occ))/(1.-.46*(1.-occ));}
 vec3 skyEnv(vec3 d,float lod){return textureLod(uEnv,d,lod).rgb;}
 // отражение: небо или дома напротив (по карте высот)
 vec3 envRefl(vec3 P,vec3 R,float rough,float occ,int steps){float lod=rough*6.;vec3 s=skyEnv(vec3(R.x,abs(R.y)+.02,R.z),lod);

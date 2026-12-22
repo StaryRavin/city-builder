@@ -63,7 +63,7 @@ void main(){kb=int(w3.w+.5);bw=(w0.x-2.*w1.w)/max(w1.z,1.);
   if(bit(4096)&&rl.y<.5&&lay!=2){float k=m3.r*.62+m3.b*.38+.10*smoothstep(3.5,0.,p.y)-.05*step(.5,float(bit(2)));float q=smoothstep(.655,.668,k);if(q>0.){vec4 b=matA(uv,2),bn=matN(uv,2);vec3 bc_=mix(b.rgb,b.rgb*vec3(.33,.13,.085),b.a);alb=mix(alb,bc_,q);gn=mix(gn,bn.xy,q);cav*=mix(1.,.8,q);}
    float e=smoothstep(.640,.655,k)*(1.-q);alb*=1.-.35*e;}
   // разводы, потёки под подоконниками и карнизом, грязь у земли
-  float dirt=.55*smoothstep(.50,.78,m2.g)*smoothstep(0.,1.,p.y/w0.z)+.35*smoothstep(.45,.75,m2.r)*exp(-max(w0.z-p.y,0.)*.35);
+  vec4 m4=texture(uNoise,vec2(p.x*.83+sdf*5.,p.y*.017+sdf));float dirt=(.16*smoothstep(.55,.95,m2.g)+.20*smoothstep(.60,.95,m4.r))*smoothstep(-.3,1.,p.y/w0.z)+.30*smoothstep(.45,.85,m4.g)*exp(-max(w0.z-p.y,0.)*.42)+.22*smoothstep(.55,.85,m3.g);
   if(op.t==1&&l.y<op.y0&&abs(l.x)<op.hw+.25)dirt+=.42*exp(-(op.y0-l.y)*1.1)*smoothstep(.35,.7,texture(uNoise,vec2(p.x*1.7,p.y*.05)).b);
   dirt+=smoothstep(1.3,0.,p.y+m1.g*.8-.4)*.42;if(bit(256)||bit(32))dirt*=1.35;alb*=mix(vec3(1.),vec3(.52,.49,.45),clamp(dirt,0.,.85));alb*=.84+.34*m1.r;
   float rs=1.,ao=1.;
@@ -85,13 +85,13 @@ void main(){kb=int(w3.w+.5);bw=(w0.x-2.*w1.w)/max(w1.z,1.);
   if(kP<1.){// откосы
    float tx=sl.x>0.?(op.hw-l.x)/sl.x:sl.x<0.?(-op.hw-l.x)/sl.x:1e3,ty=sl.y>0.?(tp-l.y)/sl.y:sl.y<0.?(op.y0-l.y)/sl.y:1e3;bool sd=tx<ty;float z=clamp(min(tx,ty),0.,dep);vec3 rn=sd?-sign(sl.x)*T:vec3(0.,-sign(sl.y),0.);vec2 r=l+sl*z,er=r+ls*z;float rl_=lt.z>0.?max(dot(rn,L),0.)*sh*(sd?cv(topOf(op,er.x,0.)-er.y,.03)*cv(er.y-op.y0,.03):cv(op.hw-abs(er.x),.03)):0.;
    vec3 ra=(op.t==2?w3.rgb*.5:mix(w2.rgb,w3.rgb,.6))*.9;vec3 a2;float o2;a2=shIrr(normalize(rn+N))*occ;cr=ra*(uSunC.rgb*rl_+(a2+amb*.35)*mix(.85,.40,z/dep));}
-  if(kP>0.){float ao=mix(.62,1.,smoothstep(0.,.22,ed));vec3 frameC=unp(w7.x);float fr=0.,shut=0.;vec3 shC=vec3(0.);float gl_=1.;float fmx=fw.x+abs(sl.x)*0.,fy=fw.y;vec3 pl=vec3(0.);float hh=op.y1-op.y0;
+  if(kP>0.){float ao=mix(.62,1.,smoothstep(0.,.22,ed));vec3 frameC=unp(w7.x);float fr=0.,shut=0.;vec3 shC=vec3(0.);float glz=1.;float fmx=fw.x+abs(sl.x)*0.,fy=fw.y;vec3 pl=vec3(0.);float hh=op.y1-op.y0;
    float spill=1.;vec3 roomC=vec3(0.);
    if(op.t==3||op.t==4){// дверь: филёнки, фрамуга
     float dr=hf3(w0.w,3.,9.);vec3 wd=dr<.35?vec3(.16,.075,.035):dr<.5?vec3(.035,.085,.055):dr<.62?vec3(.20,.03,.025):dr<.74?vec3(.03,.05,.11):dr<.88?vec3(.26,.16,.08):vec3(.16,.16,.16);vec4 wa=matA(q*vec2(1.,1.)+w0.w*.1,13),wn=matN(q+w0.w*.1,13);float lw=op.hw-.06;float x=abs(q.x)-.012;float tr=op.y1-.72;vec2 n2=wn.xy*.5;float bev=0.;
     float px=min(x-.11,lw-.11-x);vec4 ys=vec4(op.y0+.16,op.y0+.82,op.y0+.94,tr-.14);float py=max(min(q.y-ys.x,ys.y-q.y),min(q.y-ys.z,ys.w-q.y));float pd=min(px,py);float ins=smoothstep(0.,.018,pd)-smoothstep(.05,.075,pd);bev=(smoothstep(-.01,.0,pd)-smoothstep(.02,.03,pd));n2+=(px<py?vec2(sign(q.x)*(x-.11<lw-.11-x?-1.:1.),0.):vec2(0.,(q.y<ys.y?(q.y-ys.x<ys.y-q.y):(q.y-ys.z<ys.w-q.y))?-1.:1.))*bev*.55*smoothstep(.04,.01,fm);
     vec3 da=wd*wa.rgb*1.15*(1.-.45*bc(q.x,.008,fw.x))*(1.-.25*ins*0.);if(q.y>tr+.05&&op.t==3){fr=max(max(bc(ex-.03,.03,fw.x),bc(e1-.03,.03,fy)),max(bc(q.x,.02,fw.x),bc(fract(q.x*2.5)*.4-.2,.015,fw.x)));}
-    else{fr=1.;frameC=da;gl_=0.;}
+    else{fr=1.;frameC=da;glz=0.;}
     vec3 dn=normalize(T*n2.x+U*n2.y+N);Surf s=surf(vP,N);s.N=dn;s.alb=frameC;s.rough=.42;s.ao=ao;s.sh=sh*lit;pl=shade(s);
     float hd=length(vec2(x-.09,q.y-op.y0-1.02));pl=mix(pl,vec3(.75,.55,.22)*(amb*1.6+sunN*lit),cv(.035-hd,fm));}
    else{// рама
@@ -107,15 +107,15 @@ void main(){kb=int(w3.w+.5);bw=(w0.x-2.*w1.w)/max(w1.z,1.);
     // тень рамы на стекле — тонкая тёмная линия
     ao*=1.-.35*smoothstep(.10,.0,min(ex,e1))*(1.-fr);}
    // стекло и то, что за ним
-   if(gl_>0.&&fr<.999&&shut<.999){float rr=op.r,r3=hf3(id.x+7.,id.y+3.,w0.w);vec2 qg=l+sl*(dep+.03);vec3 room=vec3(0.);float curt=0.;
+   if(glz>0.&&fr<.999&&shut<.999){float rr=op.r,r3=hf3(id.x+7.,id.y+3.,w0.w);vec2 qg=l+sl*(dep+.03);vec3 room=vec3(0.);float curt=0.;
     if(op.t==2){// магазин
-     float W=bw*.5,H=w1.x-.75,D=3.4+sdf*1.8;vec3 rd=vec3(sl,1.);float tz=D,ty=sl.y>0.?(H-qg.y)/max(sl.y,1e-4):(.06-qg.y)/min(sl.y,-1e-4);vec3 h=vec3(qg,0.)+rd*min(tz,ty);float gx=p.x-l.x+h.x;float lamp=.55+.45*sdf;vec3 warm=mix(vec3(1.,.80,.56),vec3(.95,.97,1.),step(.6,sdf));
-     if(tz<ty){vec4 sv=matA(vec2(gx+w0.w,h.y-.1),16);room=mix(sv.rgb,vec3(.62,.58,.52),step(H-.55,h.y))*.62*(.65+.5*texture(uNoise,vec2(gx*.2,.3)).r);}else if(sl.y>0.){vec2 g=abs(fract(vec2(gx*.55,h.z*.55))-.5);room=vec3(.55)+3.6*step(max(g.x,g.y*.4),.09);}else{room=vec3(.26,.19,.13)*(.8+.4*step(.5,fract((gx+h.z)*1.2)));}
+     float W=bw*.5+.9+1.1*hf3(id.x,w0.w,4.),H=w1.x-.75,D=3.4+sdf*1.8;vec3 rd=vec3(sl,1.);float tx=max(sl.x>0.?W-qg.x:W+qg.x,0.)/max(abs(sl.x),1e-4),tz=min(D,tx),ty=max(sl.y>0.?H-qg.y:qg.y-.06,0.)/max(abs(sl.y),1e-4);vec3 h=vec3(qg,0.)+rd*min(tz,ty);float gx=p.x-l.x+h.x;float lamp=.55+.45*sdf;vec3 warm=mix(vec3(1.,.80,.56),vec3(.95,.97,1.),step(.6,sdf));
+     if(tz<ty){vec4 sv=matA(vec2((tx<D?h.z*1.3:gx)+w0.w,h.y-.1),16);room=mix(sv.rgb,vec3(.62,.58,.52),step(H-.55,h.y))*.62*(.65+.5*texture(uNoise,vec2(gx*.2,.3)).r);}else if(sl.y>0.){vec2 g=abs(fract(vec2(gx*.55,h.z*.55))-.5);room=vec3(.55)+3.6*step(max(g.x,g.y*.4),.09);}else{room=vec3(.26,.19,.13)*(.8+.4*step(.5,fract((gx+h.z)*1.2)));}
      // товар у стекла
      float zd=.55;vec2 gd=qg+sl*zd;float bx=p.x-l.x+gd.x;float cu=floor(bx/.42);float hc=hf3(cu,w0.w,2.);float hgt=.40+.75*hc*step(.25,hc);float it=step(abs(fract(bx/.42)-.5),.40)*step(gd.y,op.y0+hgt)*step(op.y0-.1,gd.y);vec3 ic=.5+.5*cos(6.283*(hc*3.+vec3(0.,.33,.67)));ic=mix(ic,vec3(.8,.75,.68),.55);room=mix(room,ic*.62,it*step(.35,sdf+.2));
      room*=warm*lamp*mix(.20,.9,night)*exp(-min(tz,ty)*.10);room+=vec3(1.,.95,.85)*sunN*lit*.018;}
     else if(op.t==3){room=vec3(.02,.018,.015)+vec3(1.,.7,.4)*night*.5;}
-    else{float W=bw*.5,H=fh-.32,D=4.2;vec3 rd=vec3(sl,1.);float tx=((sl.x>0.?W:-W)-qg.x)/(abs(sl.x)<1e-4?1e-4:sl.x),ty=((sl.y>0.?H:.02)-qg.y)/(abs(sl.y)<1e-4?1e-4:sl.y);float t=min(D,min(tx,ty));vec3 h=vec3(qg,0.)+rd*t;vec3 wc=mix(vec3(.62,.56,.46),mix(vec3(.45,.52,.56),vec3(.66,.60,.62),r3),rr);
+    else{float W=bw*.5,H=fh-.32,D=4.2;vec3 rd=vec3(sl,1.);float tx=(sl.x>0.?W-qg.x:W+qg.x)/max(abs(sl.x),1e-4),ty=(sl.y>0.?H-qg.y:qg.y-.02)/max(abs(sl.y),1e-4);float t=clamp(min(tx,ty),0.,D);vec3 h=vec3(qg,0.)+rd*t;vec3 wc=mix(vec3(.62,.56,.46),mix(vec3(.45,.52,.56),vec3(.66,.60,.62),r3),rr);
      if(t==D){room=wc;vec2 f=vec2(h.x+rr*2.-1.,h.y);room=mix(room,vec3(.18,.11,.07),step(abs(f.x),.48)*step(f.y,2.05));room=mix(room,vec3(.30,.26,.2),step(abs(h.x-W*.5),.35)*step(abs(h.y-1.7),.28));}else if(t==ty)room=sl.y>0.?vec3(.74):vec3(.24,.15,.09);else room=wc*.85;
      float day=(.030+.06*occ)*exp(-t*.38);vec3 li=(amb*2.2+sunN*.35)*day*2.2;float on=step(hf3(id.x+3.,id.y,w0.w+1.),.52)*night;vec3 lm=mix(vec3(1.,.62,.30),vec3(1.,.82,.60),r3);room=room*(li+lm*on*(.55+.6*step(.0,sl.y)*.2)*(1.2-.12*t));
      // занавески: тюль и шторы

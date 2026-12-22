@@ -4,7 +4,8 @@
  * полусферы, из неё — карта отражений и рассеянный свет. Перерасчёт нужен
  * только при смене времени суток.
  */
-import {FSQ,nrm3} from './core.mjs';import {NOISE} from './glsl.mjs';
+import {FSQ,nrm3,rng} from './core.mjs';import {NOISE} from './glsl.mjs';
+const AMB=2.0;
 const N3=NOISE+`uniform float uZ;in vec2 vq;out vec4 o;
 float h31(ivec3 p,int s){return h1(uint(p.x)+hu(uint(p.y)+hu(uint(p.z)+hu(uint(s)))));}
 ivec3 w3(ivec3 p,int n){return ((p%n)+n)%n;}
@@ -30,18 +31,19 @@ const HEAD=`#define uM 5.0e-6
 `;
 // v — корень из высоты над горизонтом: больше точек у горизонта
 const DIR=`vec3 dirOf(vec2 q){float a=q.x*6.2831853,e=q.y*q.y*1.5707963;return vec3(cos(e)*sin(a),sin(e),cos(e)*cos(a));}`;
-const SKYFS=HEAD+ATM+DIR+`uniform sampler3D uN3;uniform float uSeed;in vec2 vq;out vec4 o;
-const float C0=1300.,C1=4300.;
-float cloud(vec3 p,bool hi){float h=length(p)-RE;float f=(h-C0)/(C1-C0);if(f<0.||f>1.)return 0.;vec3 q=vec3(p.x,h*1.15,p.z)/15000.+vec3(uSeed,0.,uSeed*1.7);
- vec4 n=textureLod(uN3,q,0.);float big=textureLod(uN3,vec3(q.x*.37+.31,.4,q.z*.37),0.).b;float cov=uS.w+(big-.5)*1.5;float top=mix(.30,1.,smoothstep(.42,.68,big+(n.b-.5)*.25));float g=smoothstep(0.,.05,f)*smoothstep(top,top*.25,f);
- float d=clamp((n.r*g-(1.-cov))/max(cov,.05),0.,1.);if(d<=0.||!hi)return d;vec4 e=textureLod(uN3,q*5.7+vec3(0.,uSeed,0.),0.),e2=textureLod(uN3,q*19.+.37,0.);float er=1.-(e.g*.62+e2.g*.38);er=mix(1.-er,er,smoothstep(.02,.14,f));return clamp((d-er*.52)/(1.-er*.52),0.,1.)*mix(.55,1.25,f);}
+const SKYFS=HEAD+ATM+DIR+`uniform sampler3D uN3;uniform sampler2D uMap;uniform float uSeed;in vec2 vq;out vec4 o;
+const float C0=1250.,C1=3900.;
+// купол облака из карты: m — высота столба 0..1; шум лепит «цветную капусту», низ плоский
+float cloud(vec3 p,bool hi){float h=length(p)-RE;float f=(h-C0)/(C1-C0);if(f<0.||f>1.)return 0.;float m=textureLod(uMap,p.xz/64000.+.5,0.).r;if(m<.01)return 0.;vec3 q=vec3(p.x,h,p.z);
+ vec4 n=textureLod(uN3,q/5600.+uSeed,0.);float d=m*1.08+(n.r-.52)*.70*smoothstep(0.,.25,m)-f-.11*(1.-smoothstep(.0,.22,m));if(d<=-.12)return 0.;d=min(d,(f-.035-(n.g-.5)*.10+m*.05)*5.);if(!hi)return clamp(d*4.2,0.,1.);vec4 e=textureLod(uN3,q/1750.+.31,0.),e2=textureLod(uN3,q/560.+.7,0.);
+ d+=((e.g-.5)*.26+(e2.g-.5)*.10)*mix(.35,1.,smoothstep(0.,.12,f));return clamp(d*4.6,0.,1.)*mix(.7,1.2,f);}
 void main(){vec3 d=dirOf(vq),T;vec3 s=atmo(d,T);vec3 org=vec3(0.,RE+120.,0.);float tr=1.;vec3 cl=vec3(0.);
- if(d.y>.012){float a=sph(org,d,RE+C0),b=sph(org,d,RE+C1);b=min(b,a+16000.);float m=dot(d,uS.xyz);
+ if(d.y>.012){float a=sph(org,d,RE+C0),b=sph(org,d,RE+C1);b=min(b,a+15000.);float m=dot(d,uS.xyz);
   float ph=mix(.75*(1.-.64)/pow(1.64-1.6*m,1.5),(1.-.04)/pow(1.04+.4*m,1.5),.55)/(4.*PI)*1.0;
   vec3 dummy,sunL=sunT(org+uS.xyz*2500.)*uI*1.0,sky=atmo(vec3(0.,1.,0.),dummy)*1.6+atmo(normalize(vec3(-uS.x,.35,-uS.z)),dummy)*.8;
   float st=(b-a)/float(STEPS),t=a+st*fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.00584))));float dist=0.;
   for(int i=0;i<STEPS;i++){vec3 p=org+d*t;float c=cloud(p,true);if(c>.003){float od=0.;float ls=70.;vec3 q=p;for(int k=0;k<6;k++){q+=uS.xyz*ls;od+=cloud(q,k<2)*ls;ls*=1.75;}
-    float sg=.026;float be=exp(-od*sg)*.72+exp(-od*sg*.22)*.28;float pw=1.-exp(-c*st*sg*1.2);float hh=clamp((length(p)-RE-C0)/(C1-C0),0.,1.);vec3 L=sunL*be*mix(ph,ph*2.*pw,.45)*7.4+sky*(.26+.74*hh)*1.15;float a1=exp(-c*sg*st);cl+=tr*L*(1.-a1);if(dist==0.)dist=t;tr*=a1;if(tr<.01)break;}t+=st;}
+    float sg=.026;float be=exp(-od*sg)*.72+exp(-od*sg*.22)*.28;float pw=1.-exp(-c*st*sg*1.2);float hh=clamp((length(p)-RE-C0)/(C1-C0),0.,1.);vec3 L=sunL*be*mix(ph,ph*2.*pw,.55)*4.3+sky*(.26+.74*hh)*1.15;float a1=exp(-c*sg*st);cl+=tr*L*(1.-a1);if(dist==0.)dist=t;tr*=a1;if(tr<.01)break;}t+=st;}
   float hz=exp(-dist/60000.);vec3 mixc=s*(1.-tr)*1.02;cl=mix(mixc,cl,hz);}
  o=vec4(s*tr+cl,tr);}`;
 export const SKYMAP=DIR+`uniform sampler2D uSky;
@@ -50,12 +52,15 @@ vec4 skyAt(vec3 d){float e=max(d.y,0.);float v=sqrt(asin(min(e,1.))/1.5707963);f
 const ENVFS=SKYMAP+`uniform mat3 uF;uniform vec3 uGr;in vec2 vq;out vec4 o;void main(){vec3 d=normalize(uF*vec3(vq*2.-1.,1.));vec3 s=skyAt(vec3(d.x,max(d.y,.01),d.z)).rgb;s=min(s,vec3(6.));o=vec4(mix(s,uGr,smoothstep(.02,-.06,d.y)),1.);}`;
 export function createSky(g,o){const gl=g.gl,lo=o.low;const W=o.w,H=o.h,sky=g.tex({w:W,h:H,ifmt:gl.RGBA16F,wrap:gl.REPEAT,wrapT:gl.CLAMP_TO_EDGE});const ns=lo?48:64;
   const n3=g.tex({target:gl.TEXTURE_3D,w:ns,h:ns,d:ns,ifmt:gl.RGBA8,wrap:gl.REPEAT,levels:1});const E=128,env=g.tex({target:gl.TEXTURE_CUBE_MAP,w:E,h:E,ifmt:gl.RGBA16F,levels:8});
+  // карта облаков: 64×64 км, купола из нескольких шаров
+  const mapOf=(cov,seed)=>{const n=512,F=new Float32Array(n*n),r=rng(Math.round(seed*1000)+3),px=64000/n,K=Math.round(230*cov);for(let i=0;i<K;i++){const cx=r()*n,cy=r()*n,R=(520+1500*Math.pow(r(),2.2))/px,H=0.20+0.62*Math.min(1,R*px/1700)*r.range(0.7,1.15),m=3+Math.floor(r()*5);for(let j=0;j<m;j++){const a=r()*6.283,d=j?r()*0.85*R:0,x0=cx+Math.cos(a)*d*1.3,y0=cy+Math.sin(a)*d*0.8,R1=R*(j?r.range(0.4,0.8):1),H1=H*(j?r.range(0.45,1.05):1);for(let y=Math.floor(y0-R1);y<=y0+R1;y++)for(let x=Math.floor(x0-R1);x<=x0+R1;x++){const q=((x-x0)**2+(y-y0)**2)/(R1*R1);if(q>=1)continue;const k=((y+n)%n)*n+(x+n)%n,v=H1*Math.sqrt(1-q);if(v>F[k])F[k]=v}}}
+    return g.tex({w:n,h:n,ifmt:gl.R16F,fmt:gl.RED,type:gl.FLOAT,wrap:gl.REPEAT,data:F})};let cmap=null,ck='';
   const pN=g.program('шум3D',FSQ,N3),pS=g.program('небо',FSQ,SKYFS,['STEPS '+(lo?44:84)]),pE=g.program('отражения',FSQ,ENVFS),fb=g.fbo();
   const pA=g.program('воздух',FSQ,HEAD+ATM+`in vec2 vq;out vec4 o;void main(){o=vec4(sunT(vec3(0.,RE+120.,0.)),1.);}`);
   const S={sky,env,sh:new Float32Array(36),sun:[1,1,1]};
   S.noise=()=>{gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,ns,ns);gl.disable(gl.DEPTH_TEST);g.use(pN);for(let z=0;z<ns;z++){gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,n3.t,0,z);g.f('uZ',(z+0.5)/ns);g.tri()}};
   // полоса карты неба: k из n
-  S.band=(sun,cov,seed,k,n)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,sky.t,0);gl.viewport(0,0,W,H);gl.disable(gl.DEPTH_TEST);gl.enable(gl.SCISSOR_TEST);const x0=Math.floor(W*k/n),x1=Math.floor(W*(k+1)/n);gl.scissor(x0,0,x1-x0,H);g.use(pS,{uN3:n3});g.f('uS',sun[0],sun[1],sun[2],cov);g.f('uSeed',seed);g.tri();gl.disable(gl.SCISSOR_TEST)};
+  S.band=(sun,cov,seed,k,n)=>{gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,sky.t,0);gl.viewport(0,0,W,H);gl.disable(gl.DEPTH_TEST);gl.enable(gl.SCISSOR_TEST);const x0=Math.floor(W*k/n),x1=Math.floor(W*(k+1)/n);gl.scissor(x0,0,x1-x0,H);const key=cov+'|'+seed;if(key!==ck){ck=key;g.del(cmap);cmap=mapOf(cov,seed);gl.bindFramebuffer(gl.FRAMEBUFFER,fb)}g.use(pS,{uN3:n3,uMap:cmap});g.f('uS',sun[0],sun[1],sun[2],cov);g.f('uSeed',seed);g.tri();gl.disable(gl.SCISSOR_TEST)};
   // карта отражений, цвет солнца, сферические гармоники
   S.finish=(sun,ground)=>{gl.disable(gl.DEPTH_TEST);const t1=g.tex({w:1,h:1,ifmt:gl.RGBA16F});gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,t1.t,0);gl.viewport(0,0,1,1);g.use(pA);g.f('uS',sun[0],sun[1],sun[2],0);g.tri();const px=new Float32Array(4);gl.readPixels(0,0,1,1,gl.RGBA,gl.FLOAT,px);g.del(t1);S.sun=[px[0],px[1],px[2]];
     const F=[[0,0,-1,0,-1,0,1,0,0],[0,0,1,0,-1,0,-1,0,0],[1,0,0,0,0,1,0,1,0],[1,0,0,0,0,-1,0,-1,0],[1,0,0,0,-1,0,0,0,1],[-1,0,0,0,-1,0,0,0,-1]];
@@ -64,7 +69,8 @@ export function createSky(g,o){const gl=g.gl,lo=o.low;const W=o.w,H=o.h,sky=g.te
       for(let y=0;y<n;y++)for(let x=0;x<n;x++){const a=(x+0.5)/n*2-1,b=(y+0.5)/n*2-1,w=1/Math.pow(1+a*a+b*b,1.5),d=nrm3([m[0]*a+m[3]*b+m[6],m[1]*a+m[4]*b+m[7],m[2]*a+m[5]*b+m[8]]),k=(y*n+x)*4;ws+=w;
         const B=[0.282095,0.488603*d[1],0.488603*d[2],0.488603*d[0],1.092548*d[0]*d[1],1.092548*d[1]*d[2],0.315392*(3*d[2]*d[2]-1),1.092548*d[0]*d[2],0.546274*(d[0]*d[0]-d[1]*d[1])];for(let i=0;i<9;i++)for(let c=0;c<3;c++)sh[i][c]+=buf[k+c]*B[i]*w}}
     // свёртка с косинусом и нормировка: сразу «освещённость/π»
-    const A=[1,2/3,2/3,2/3,0.25,0.25,0.25,0.25,0.25],Y=[0.282095,0.488603,0.488603,0.488603,1.092548,1.092548,0.315392,1.092548,0.546274];for(let i=0;i<9;i++)for(let c=0;c<3;c++)S.sh[i*4+c]=sh[i][c]*4*Math.PI/ws*A[i]*Y[i]};
+    const A=[1,2/3,2/3,2/3,0.25,0.25,0.25,0.25,0.25],Y=[0.282095,0.488603,0.488603,0.488603,1.092548,1.092548,0.315392,1.092548,0.546274];// рассеянный свет неба усилен до натурного отношения к солнцу (~1:6) и чуть менее синий — как после баланса белого
+    for(let i=0;i<9;i++){const y=0.3*sh[i][0]+0.59*sh[i][1]+0.11*sh[i][2];for(let c=0;c<3;c++)S.sh[i*4+c]=(sh[i][c]*0.62+y*0.38)*AMB*4*Math.PI/ws*A[i]*Y[i]}};
   return S}
 // фон: карта неба, солнечный диск; карта медленно поворачивается — облака плывут
 export const SKYBG={vs:`out vec2 vq;void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);vq=p;gl_Position=vec4(p,1.,1.);}`,
