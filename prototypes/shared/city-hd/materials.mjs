@@ -37,8 +37,8 @@ const SRC=[
 // 7 гравий
 `vec4 v=voro(uv,ivec2(70),3,.9),w=voro(uv,ivec2(34),8,.9);float k=1.-smoothstep(.0,.62,v.x);h=k*.012+(1.-smoothstep(0.,.6,w.x))*.010;alb=vec3(.62+.42*(v.z-.5)+.2*(w.z-.5))*mix(.55,1.06,k)*mix(vec3(1.04,1.,.95),vec3(.95,.98,1.03),v.w);r=.92;`,
 // 8 асфальт: щебень, трещины, заплаты
-`vec4 v=voro(uv,ivec2(300),3,1.);float n=fbm(uv,ivec2(120),2,4),a=fbm(uv,ivec2(5),5,2);vec2 q=uv+(vec2(fbm(uv,ivec2(8),4,21),fbm(uv,ivec2(8),4,22))-.5)*.10;vec4 c=voro(q,ivec2(3),30,1.);float cr=1.-smoothstep(.0,.010+.012*fbm(uv,ivec2(7),2,41),c.y-c.x);cr*=smoothstep(.46,.62,fbm(uv,ivec2(3),3,43));
- h=(1.-smoothstep(.1,.7,v.x))*.0030+n*.0012+a*.004-cr*.010;alb=vec3(.86+.55*(v.z-.5)*step(.3,v.w)+(a-.5)*.26+(n-.5)*.16)*mix(1.,.42,cr);r=.88;`,
+`vec4 v=voro(uv,ivec2(300),3,1.);float n=fbm(uv,ivec2(120),2,4),a=fbm(uv,ivec2(5),5,2);vec2 q=uv+(vec2(fbm(uv,ivec2(8),4,21),fbm(uv,ivec2(8),4,22))-.5)*.10;vec4 c=voro(q,ivec2(3),30,1.);float cr=1.-smoothstep(.0,.006+.007*fbm(uv,ivec2(7),2,41),c.y-c.x);cr*=smoothstep(.50,.66,fbm(uv,ivec2(3),3,43));
+ h=(1.-smoothstep(.1,.7,v.x))*.0030+n*.0012+a*.004-cr*.010;alb=vec3(.86+.55*(v.z-.5)*step(.3,v.w)+(a-.5)*.26+(n-.5)*.16)*mix(1.,.58,cr);r=.88;`,
 // 9 тротуарные плиты 50×50
 `vec2 p=uv*8.;ivec2 id=wrp(ivec2(floor(p)),ivec2(8));vec2 f=fract(p);float ed=min(min(f.x,1.-f.x),min(f.y,1.-f.y))*.5;float n=fbm(uv,ivec2(100),3,3),a=fbm(uv,ivec2(6),5,2),t=h21(id,3);float k=smoothstep(.003,.008,ed);
  vec2 tl=vec2(h21(id,7),h21(id,8))-.5;h=mix(-.008,n*.0012+dot(f-.5,tl)*.006+(t-.5)*.003,k);float st=smoothstep(.62,.72,fbm(uv,ivec2(18),3,12));alb=vec3(.88+.18*(t-.5)+(n-.5)*.18+(a-.5)*.26)*mix(.52,1.,k)*mix(1.,.86,st);r=.88;`,
@@ -70,7 +70,7 @@ export function bakeMaterials(g,res){const gl=g.gl,n=SRC.length,lv=Math.floor(Ma
   const A=g.tex({target:gl.TEXTURE_2D_ARRAY,w:res,h:res,d:n,levels:lv,ifmt:gl.SRGB8_ALPHA8,wrap:gl.REPEAT,aniso:8}),N=g.tex({target:gl.TEXTURE_2D_ARRAY,w:res,h:res,d:n,levels:lv,ifmt:gl.RGBA8,wrap:gl.REPEAT,aniso:8});
   const H=g.tex({w:res,h:res,ifmt:gl.RGBA16F,min:gl.NEAREST,mag:gl.NEAREST,wrap:gl.REPEAT}),fb=g.fbo(),fb2=g.fbo(),P=SRC.map((_,i)=>g.program('мат'+i,FSQ,FS1(i))),P2=g.program('нормали',FSQ,FS2);
   gl.disable(gl.DEPTH_TEST);gl.disable(gl.BLEND);gl.disable(gl.CULL_FACE);
-  return {A,N,n,
+  return {A,N,n,progs:[...P,P2],
     step(i){gl.viewport(0,0,res,res);gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,A.t,0,i);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT1,gl.TEXTURE_2D,H.t,0);gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);g.use(P[i]);g.tri();
       gl.bindFramebuffer(gl.FRAMEBUFFER,fb2);gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,N.t,0,i);g.use(P2,{uH:H});g.f('uP',SIZE[i],0);g.tri()},
     end(){g.mips(A);g.mips(N);g.del(H);gl.deleteFramebuffer(fb);gl.deleteFramebuffer(fb2);for(const p of [...P,P2])gl.deleteProgram(p.p)}}}

@@ -32,6 +32,7 @@ function recipe(b){const r=rng(b.seed),N=b.floors,ctx=!b.main;let p,kind;
   if(b.type==='com'&&N>=2&&kind!=='office')kind=r.chance(0.5)?'interwar':kind;if(b.type==='work')kind=N<=2?'hall':'office';
   if(N<=2&&kind!=='hall'&&kind!=='office')kind='small';
   const R={r,kind,N,mat:p.mat,wall:mix3(mul3(rgb(p.wall),r.range(0.84,1.04)),[0.46,0.42,0.37],r.range(0.05,0.32)),trim:mul3(rgb(p.trim),r.range(0.84,1)),plinth:mul3(rgb(p.plinth),r.range(0.8,1)),roof:mix3(mul3(rgb(r.chance(0.6)&&p.roofMat===M.tiles?r.pick(TILE):p.roof),r.range(0.8,1.12)),[0.16,0.14,0.12],r.range(0,0.28)),roofMat:p.roofMat,frame:r.pick(FRAMES),shut:r.pick(SHUT)};
+  if(b.bad)R.wall=mix3(R.wall,[0.62,0.07,0.04],0.72);
   const FH=b.fh||4;R.H=N*FH;
   // bw — шаг окон, w — ширина, h — высота, sill — подоконник, dep — глубина ниши, arch — подъём арки
   const W={classic:{bw:3.0,w:1.24,h:2.3,sill:0.82,dep:0.24,mull:1,tr:0.72,sur:0.17,hood:2,bits:B.belt|B.frieze|B.rust},

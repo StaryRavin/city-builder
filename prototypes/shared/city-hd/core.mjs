@@ -51,6 +51,9 @@ export class GLX{
     const mk=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,head+s);gl.compileShader(o);return o};
     const v=mk(gl.VERTEX_SHADER,vs),f=mk(gl.FRAGMENT_SHADER,fs),p=gl.createProgram();gl.attachShader(p,v);gl.attachShader(p,f);gl.linkProgram(p);
     const P={name,p,v,f,u:null,ready:false,src:[head+vs,head+fs]};this.progs.push(P);return P}
+  // собрана ли программа (без ожидания, если браузер умеет собирать параллельно)
+  done(P){return P.ready||!this.par||this.gl.getProgramParameter(P.p,this.par.COMPLETION_STATUS_KHR)}
+  *wait(list,label,a,b){const n=list.length;for(;;){const k=list.filter((P)=>this.done(P)).length;if(k===n)return;yield [label,a+(b-a)*k/n]}}
   check(P){if(P.ready)return;const gl=this.gl;
     if(!gl.getProgramParameter(P.p,gl.LINK_STATUS)){const log=[gl.getShaderInfoLog(P.v),gl.getShaderInfoLog(P.f),gl.getProgramInfoLog(P.p)].join('\n'),m=/ERROR: \d+:(\d+)/.exec(gl.getShaderInfoLog(P.v)||gl.getShaderInfoLog(P.f)||'');
       let ctx='';if(m){const s=(gl.getShaderInfoLog(P.v)?P.src[0]:P.src[1]).split('\n'),n=+m[1];ctx=s.slice(Math.max(0,n-4),n+2).map((l,i)=>(Math.max(0,n-4)+i+1)+': '+l).join('\n')}

@@ -5,7 +5,7 @@
  * только при смене времени суток.
  */
 import {FSQ,nrm3,rng} from './core.mjs';import {NOISE} from './glsl.mjs';
-const AMB=1.75;
+const AMB=1.55;
 const N3=NOISE+`uniform float uZ;in vec2 vq;out vec4 o;
 float h31(ivec3 p,int s){return h1(uint(p.x)+hu(uint(p.y)+hu(uint(p.z)+hu(uint(s)))));}
 ivec3 w3(ivec3 p,int n){return ((p%n)+n)%n;}
