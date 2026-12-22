@@ -779,7 +779,7 @@ document.getElementById('z-out').addEventListener('click',function(){if(V3.on){i
 ['road','lot','exit','pan'].forEach(function(m){document.getElementById('m-'+m).addEventListener('click',function(){setMode(m)})});
 document.getElementById('b-clr').addEventListener('click',function(){nodes={};segs={};lots=[];exits=[];W=W0;ghost=[];V3.bg=null;drawStatic();idle();if(V3.on){fit3();build3D()}});
 document.getElementById('b-demo').addEventListener('click',function(){
-nodes={};segs={};lots=[];exits=[];nid=1;sid=1;W=W0;ghost=[];
+nodes={};segs={};lots=[];exits=[];nid=1;sid=1;W=W0;ghost=[];V3.bg=null;
 function nd(x,y){var n=nid++;nodes[n]={x:x,y:y};return n}
 function sg(a,b){segs[sid++]={a:a,b:b}}
 var c=nd(336,224),th=60*Math.PI/180;
@@ -847,12 +847,13 @@ skipped++;
 });
 return {placed:placed,skipped:skipped,courtyard:courtyard};
 }
+function outlines(sc){return sc.buildings.map(function(b){var p=[];for(var i=0;i<b[0].length;i+=2)p.push([b[0][i],b[0][i+1]]);return {p:p,lv:b[1]}})}
 function loadScene(sc){
 nodes={};segs={};lots=[];exits=[];nid=1;sid=1;colorN=0;W=sc.roadHalfWidth||W0;V3.bg=sc.context||null;
 var map=sc.nodes.map(function(q){var n=nid++;nodes[n]={x:q[0],y:q[1]};return n});
 sc.segs.forEach(function(e,ei){var A=sc.nodes[e[0]],B=sc.nodes[e[1]],L=len(sub(B,A));
 segs[sid++]={a:map[e[0]],b:map[e[1]],ph:0,cw:L/Math.max(1,Math.round(L/s)),name:sc.segNames?sc.segNames[ei]:undefined};});
-ghost=sc.buildings.map(function(b){var p=[];for(var i=0;i<b[0].length;i+=2)p.push([b[0][i],b[0][i+1]]);return {p:p,lv:b[1]}});
+ghost=outlines(sc);
 derive();
 // тупики сцены — улицы, обрезанные краем района: дальше город продолжается
 Object.keys(nodes).forEach(function(n){if(degree(+n)===1)addExit(+n,'Белград')});
@@ -876,7 +877,7 @@ document.getElementById('b-bg').addEventListener('click',function(){var sc=JSON.
 var VILLAGE={residents:100,seed:11,main:30,cross:20,comR:5,workX:18};
 function buildVillage(){
 var V=VILLAGE;
-nodes={};segs={};lots=[];exits=[];nid=1;sid=1;colorN=0;W=W0;ghost=[];
+nodes={};segs={};lots=[];exits=[];nid=1;sid=1;colorN=0;W=W0;ghost=[];V3.bg=null;
 function nd(x,y){var n=nid++;nodes[n]={x:x,y:y};return n}
 function sg(a,b){segs[sid++]={a:a,b:b}}
 var c=nd(0,0),east=nd(V.main*s,0);
@@ -931,7 +932,7 @@ document.getElementById('b-vil').addEventListener('click',buildVillage);
  * Раскладка ручная: дом ставится в клетку у улицы по мировой точке (в клетках).
  */
 function buildHamlet(){
-nodes={};segs={};lots=[];exits=[];nid=1;sid=1;colorN=0;W=W0;ghost=[];
+nodes={};segs={};lots=[];exits=[];nid=1;sid=1;colorN=0;W=W0;ghost=[];V3.bg=null;
 function nd(x,y){var n=nid++;nodes[n]={x:x*s,y:y*s};return n}
 function sg(a,b){segs[sid++]={a:a,b:b}}
 var w=nd(-24,0),c1=nd(-8,0),c2=nd(8,0),e=nd(24,0),n1=nd(-8,-10),s1=nd(-8,10),n2=nd(8,-10),s2=nd(8,10);
@@ -1228,7 +1229,17 @@ uvToWorld:function(key,u,v){var S=G.hs[key];return add(S.ends.a.K,add(mul(S.d,u)
 state:function(){return {nodes:nodes,segs:segs,lots:lots.map(function(l){var S=shape(l);return Object.assign({bad:check(l,l),corner:!!S.corner},l)}),sides:Object.keys(G.hs).map(function(k){var h=G.hs[k];function ca(e){var c=h.ends[e].corner;return c?Math.round(c.alpha*180/Math.PI):(h.ends[e].corner===null?'-':'-')}return {key:k,E:+h.E.toFixed(1),a0:+h.a0.toFixed(1),nC:h.nC,anchor:h.anchor,a:ca('a'),b:ca('b')}})}}
 };
 setMode('road');
-buildHamlet();
+// если страницу обновили, пока она открыта (window.claude.hot есть только у
+// опубликованной страницы), построенный город остаётся на месте
+var hot=window.claude&&window.claude.hot;
+if(hot&&hot.snapshot)hot.snapshot(function(){return {nodes:nodes,segs:segs,lots:lots,exits:exits,ids:[nid,sid,exitId,colorN],W:W,bg:V3.bg,view:view,on:V3.on}});
+function boot(d){
+if(!d||!d.nodes||!Object.keys(d.nodes).length){buildHamlet();return}
+nodes=d.nodes;segs=d.segs;lots=d.lots;exits=d.exits;nid=d.ids[0];sid=d.ids[1];exitId=d.ids[2];colorN=d.ids[3];W=d.W;view=d.view;V3.bg=d.bg;
+ghost=d.bg?outlines(JSON.parse(document.getElementById('scene-'+d.bg).textContent)):[];
+drawStatic();idle();if(d.on)set3D(true);
+}
+if(hot&&hot.ready)hot.ready(boot);else boot(hot&&hot.data);
 })();
 </script>
 </body>
