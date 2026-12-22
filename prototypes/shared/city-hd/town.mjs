@@ -7,10 +7,10 @@
 import {add2,sub2,mul2,dot2,cr2,len2,nrm2,mix2,clamp,lerp,rng,rgb,mix3,mul3,hash2} from './core.mjs';
 import {area2,centroid,offset,outN,clean,simple,triangulate,RoadField,pip,polyDist,bbox2,segDist,perim} from './geom.mjs';
 import {M} from './materials.mjs';import {Out,LOD,quad,tris,inst} from './out.mjs';
-import {Neigh,buildHouse} from './houses.mjs';import {CAR_W} from './cars.mjs';
+import {Neigh,buildHouse} from './houses.mjs';import {CAR_W,CAR_LEN} from './cars.mjs';
 export const KERB=0.14;
 // особые материалы земли (см. surfaces.mjs)
-export const G={yard:220,road:221,paint:222,zone:223,water:224,park:225,field:226};
+export const G={yard:220,road:221,paint:222,zone:223,water:224,park:225,field:226,land:227};
 const V=(p,y)=>[p[0],y,p[1]];
 
 export class Grid2{// сетка многоугольников: «внутри ли точка», расстояние до ближайшего
@@ -18,6 +18,12 @@ export class Grid2{// сетка многоугольников: «внутри 
   add(P,id){const b=bbox2(P),c=this.c;for(let x=Math.floor(b[0]/c);x<=Math.floor(b[2]/c);x++)for(let y=Math.floor(b[1]/c);y<=Math.floor(b[3]/c);y++){const k=x*65536+y;let l=this.h.get(k);if(!l)this.h.set(k,l=[]);l.push(P)}}
   free(p,r){const c=this.c;for(let x=Math.floor((p[0]-r)/c);x<=Math.floor((p[0]+r)/c);x++)for(let y=Math.floor((p[1]-r)/c);y<=Math.floor((p[1]+r)/c);y++){const l=this.h.get(x*65536+y);if(l)for(const P of l)if(pip(p,P)||polyDist(p,P)<r)return false}return true}}
 
+// препятствия на улице: прямоугольники машин, столиков, скамеек, столбы и стволы — чтобы не ходить сквозь них
+const OB={lamp:[.12,.12],sign:[.05,.05],signpark:[.05,.05],signal:[.1,.1],bin:[.22,.2],bollard:[.08,.08],table:[.38,.38],bench:[.85,.3],planter:[.7,.3],container:[.75,.5],bike:[.8,.15],tree0:[.16,.16],tree1:[.22,.22],tree2:[.13,.13],tree3:[.2,.2],tree4:[.13,.13]};
+for(const k in CAR_LEN)OB['car_'+k]=[CAR_LEN[k]/2,CAR_W[k]/2];
+class Obs{constructor(){this.h=new Map()}
+  add(x,z,yaw,hx,hz){const o=[x,z,Math.cos(yaw),Math.sin(yaw),hx,hz],r=Math.hypot(hx,hz);for(let i=Math.floor((x-r)/4);i<=Math.floor((x+r)/4);i++)for(let j=Math.floor((z-r)/4);j<=Math.floor((z+r)/4);j++){const k=i*65536+j,l=this.h.get(k);if(l)l.push(o);else this.h.set(k,[o])}}
+  free(x,z,r){for(let i=Math.floor((x-r)/4);i<=Math.floor((x+r)/4);i++)for(let j=Math.floor((z-r)/4);j<=Math.floor((z+r)/4);j++){const l=this.h.get(i*65536+j);if(l)for(const o of l){const dx=x-o[0],dz=z-o[1],u=Math.max(Math.abs(dx*o[2]-dz*o[3])-o[4],0),v=Math.max(Math.abs(dx*o[3]+dz*o[2])-o[5],0);if(u*u+v*v<r*r)return false}}return true}}
 export function* buildTown(desc,opt){
   opt=opt||{};const k=4/(desc.cell||16),S=(p)=>[p[0]*k,p[1]*k],W=(desc.roadHalfWidth||32)*k,SW=clamp(W*0.375,1,3.2),out=new Out(),T={out,names:[],paths:[],stand:[],stats:{}};
   // улицы: сначала из редактора, затем из окружения
@@ -43,11 +49,12 @@ export function* buildTown(desc,opt){
   // внешние земли — плоскость с вырезом по городу
   // отдельная сеть улиц внутри квартала — вырез в нём, а не во внешней земле
   const holes=new Map(),outside=[];for(const O of outer){let best=null,ba=Infinity;for(const Q of blocks){const a=area2(Q);if(a<ba&&a>-area2(O)&&pip(O[0],Q)){best=Q;ba=a}}if(best){if(!holes.has(best))holes.set(best,[]);holes.get(best).push(O)}else outside.push(O)}
+  const LAND=ctx?G.field:G.land;
   // внешняя земля — сплошной слой чуть ниже города, от края тротуара к ней — пологая кромка
-  {const near=ctx?[Math.min(bb[0]-60,-1700),Math.min(bb[1]-60,-2000),Math.max(bb[2]+60,2100),Math.max(bb[3]+60,1600)]:[bb[0]-260,bb[1]-260,bb[2]+260,bb[3]+260],st=ctx?190:90,nx=Math.ceil((near[2]-near[0])/st),nz=Math.ceil((near[3]-near[1])/st),X=(i)=>near[0]+(near[2]-near[0])*i/nx,Z=(i)=>near[1]+(near[3]-near[1])*i/nz,box=(S,x0,z0,x1,z1)=>tris(S,[[x0,z0],[x1,z0],[x1,z1],[x0,z1]],[0,1,2,0,2,3],-0.05,G.field,rgb('#6E7A48'),0,0);
+  {const near=ctx?[Math.min(bb[0]-60,-1700),Math.min(bb[1]-60,-2000),Math.max(bb[2]+60,2100),Math.max(bb[3]+60,1600)]:[bb[0]-260,bb[1]-260,bb[2]+260,bb[3]+260],st=ctx?190:90,nx=Math.ceil((near[2]-near[0])/st),nz=Math.ceil((near[3]-near[1])/st),X=(i)=>near[0]+(near[2]-near[0])*i/nx,Z=(i)=>near[1]+(near[3]-near[1])*i/nz,box=(S,x0,z0,x1,z1)=>tris(S,[[x0,z0],[x1,z0],[x1,z1],[x0,z1]],[0,1,2,0,2,3],-0.05,LAND,rgb('#6E7A48'),0,0);
     for(let i=0;i<nx;i++)for(let j=0;j<nz;j++)box(out.at((X(i)+X(i+1))/2,(Z(j)+Z(j+1))/2,2).F,X(i),Z(j),X(i+1),Z(j+1));
     const g=out.at(mid[0],mid[1],2).F,x0=mid[0]-far,z0=mid[1]-far,x1=mid[0]+far,z1=mid[1]+far;box(g,x0,z0,x1,near[1]);box(g,x0,near[3],x1,z1);box(g,x0,near[1],near[0],near[3]);box(g,near[2],near[1],x1,near[3])}
-  for(const P of outside){const q=offset(P,-1.6);P.forEach((a,i)=>{const j=(i+1)%P.length,b=P[j],m=mix2(a,b,0.5);quad(out.at(m[0],m[1],1).S,V(q[j],-0.06),V(q[i],-0.06),V(a,KERB),V(b,KERB),q[j],q[i],a,b,G.field,rgb('#6E7A48'),0,0,[0,1,0])})}
+  for(const P of outside){const q=offset(P,-1.6);P.forEach((a,i)=>{const j=(i+1)%P.length,b=P[j],m=mix2(a,b,0.5);quad(out.at(m[0],m[1],1).S,V(q[j],-0.06),V(q[i],-0.06),V(a,KERB),V(b,KERB),q[j],q[i],a,b,LAND,rgb('#6E7A48'),0,0,[0,1,0])})}
   // мостовая — полоса на каждый отрезок и круг в каждом узле: перекрытия в одной плоскости и одного цвета не видны
   {const seen=new Map(),disc=(p,w)=>{const k=Math.round(p[0]*4)+':'+Math.round(p[1]*4);if((seen.get(k)||0)>=w-0.05)return;seen.set(k,w);const n=w>5?16:10,q=[],ix=[];for(let i=0;i<n;i++){const a=i/n*6.28319;q.push([p[0]+Math.cos(a)*(w+0.35),p[1]+Math.sin(a)*(w+0.35)])}for(let i=1;i+1<n;i++)ix.push(0,i,i+1);tris(out.at(p[0],p[1],1).S,q,ix,0,M.asphalt,ASPH,0,0)};
     for(const g of segs){const d=nrm2(sub2(g.b,g.a)),n=mul2(outN(d),g.w+0.25),L=len2(sub2(g.b,g.a)),k=Math.max(1,Math.ceil(L/90));for(let i=0;i<k;i++){const a=mix2(g.a,g.b,i/k),b=mix2(g.a,g.b,(i+1)/k),m=mix2(a,b,0.5);tris(out.at(m[0],m[1],1).S,[sub2(a,n),sub2(b,n),add2(b,n),add2(a,n)],[0,1,2,0,2,3],0,M.asphalt,ASPH,0,0)}disc(g.a,g.w);disc(g.b,g.w)}}
@@ -73,6 +80,8 @@ export function* buildTown(desc,opt){
   yield ['Деревья и фонари',0.76];
   if(ctx)surround(out,ctx,ground,bridges,segs,field);
   props(out,T,segs,nMain,field,occ,blocks,B,SW,ctx,opt,W);
+  T.obs=new Obs();for(const m of out.g)for(const c of m.values())for(const k in c.I){const I=c.I[k],b=OB[I.mesh];if(!b)continue;const F=I.F.a;for(let i=0;i<I.n;i++){const o=i*8;T.obs.add(F[o],F[o+2],F[o+3],b[0]*F[o+4],b[1]*F[o+6])}}
+  for(const q of T.stand)T.obs.add(q[0],q[1],0,.16,.16);
   yield ['Готово',0.9];return T}
 const ASPH=rgb('#66676A');
 // вода, парки, мосты, крепостные стены и трамвайные пути из окружения
@@ -161,5 +170,16 @@ function props(out,T,segs,nMain,field,occ,blocks,B,SW,ctx,opt,W){const tree=(p,v
   if(ctx){ctx.t.forEach((p,i)=>{if(field.at(p[0],p[1])<-4||!occ.free(p,1)||!take(p,1.4))return;tree(p,[0,1,1,3,2][Math.floor(hash2(i,2)*5)],1,i+90000)});const lim=opt.parkTrees==null?5200:opt.parkTrees;let made=0;
     ctx.p.map((P,i)=>[P,i,area2(P)]).sort((a,b)=>b[2]-a[2]).forEach(([P,i,ar])=>{const r=rng(i*57+1),bx=bbox2(P),n=Math.floor(ar*(P.wood?0.022:0.0062)*((bx[2]-bx[0])*(bx[3]-bx[1])/ar));for(let q=0;q<n&&made<lim;q++){const p=[r.range(bx[0],bx[2]),r.range(bx[1],bx[3])];if(!P.wood&&hash2(Math.floor(p[0]/34)+i,Math.floor(p[1]/34))<0.42)continue;if(!pip(p,P)||field.at(p[0],p[1])<1.2||!occ.free(p,3)||!take(p,P.wood?1.9:2.3))continue;made++;tree(p,r.pick([1,3,3,1,0,4]),r.range(0.85,1.25),i*400+q)}})}
   // деревья на внешних землях, если окружения нет
-  if(!ctx&&opt.trees!==0){const r=rng(99),b=T.bounds,k=opt.outTrees==null?900:opt.outTrees;for(let i=0;i<k;i++){const a=r()*6.283,q=Math.pow(r(),0.8),R=Math.max(b[2]-b[0],b[3]-b[1])/2,p=[T.mid[0]+Math.cos(a)*(R*0.9+q*700),T.mid[1]+Math.sin(a)*(R*0.9+q*700)];const cl=hash2(Math.floor(p[0]/60),Math.floor(p[1]/60));if(cl<0.55)continue;if(field.at(p[0],p[1])<6||!occ.free(p,3)||blocks.some((P)=>pip(p,P))||!take(p,2.2))continue;tree(p,r.pick([0,1,1,3]),r.range(0.8,1.3),i+5000)}}
+  if(!ctx&&opt.trees!==0)country(T,blocks,field,occ,take,tree,opt)
 }
+// наделы полей: те же межи, что рисует материал 227 (см. parcel в surfaces.mjs)
+const uh=(x,y)=>{let h=(Math.imul(x,374761393)+Math.imul(y,668265263))>>>0;h=Math.imul(h^(h>>>13),1274126177)>>>0;return (h^(h>>>16))>>>0};
+function country(T,blocks,field,occ,take,tree,opt){const R=opt.outR||720,m=T.mid,b=T.bounds,H=Math.max(b[2]-b[0],b[3]-b[1])/2,W=H+R,C=.956,S=.292,world=(u,v)=>[u*C-v*S,u*S+v*C],um=m[0]*C+m[1]*S,vm=-m[0]*S+m[1]*C,lim=opt.outTrees==null?5200:opt.outTrees;let n=0,id=5000;
+  const put=(u,v,r,near)=>{if(n>=lim)return;const p=world(u,v),d=Math.hypot(p[0]-m[0],p[1]-m[1]);if(d>W||(!T.segs.length?d<130:field.at(p[0],p[1])<near)||!occ.free(p,3)||blocks.some((P)=>pip(p,P))||!take(p,1.9))return;n++;tree(p,r.pick([0,1,1,3,3]),r.range(0.8,1.3),id++)};
+  const J=[];for(let j=Math.floor((vm-W)/96);j<=(vm+W)/96;j++)J.push(j);J.sort((p,q)=>Math.abs(p*96+48-vm)-Math.abs(q*96+48-vm));
+  for(const j of J){const a=uh(j,7),w=110+(a&63)*1.6,o=(a>>>8)&255;for(let i=Math.floor((um-W+o)/w);i<=(um+W+o)/w;i++){const h=uh(i,j),t=(h&255)/255,u0=i*w-o,v0=j*96,r=rng(h%100003+3);if(Math.hypot(u0+w/2-um,v0+48-vm)>W+90)continue;
+      // роща: плотно, с рваным краем
+      if(t<.15)for(let u=4;u<w-3;u+=7.2)for(let v=4;v<93;v+=7.2){const e=Math.min(u,w-u,v,96-v);if(r()<(e<12?0.35:0.12))continue;put(u0+u+r.range(-2.6,2.6),v0+v+r.range(-2.6,2.6),r,14)}
+      // живые изгороди вдоль межей, с просветами
+      else{const row=r()<0.75,col=r()<0.6;if(row)for(let u=2;u<w;u+=r.range(6,13))if(r()<0.72)put(u0+u,v0+r.range(-.8,.8),r,9);if(col)for(let v=2;v<96;v+=r.range(6,13))if(r()<0.72)put(u0+r.range(-.8,.8),v0+v,r,9);if(t<.42)for(let k=0;k<5;k++)if(r()<.45)put(u0+r.range(8,w-8),v0+r.range(8,88),r,10)}}}
+  T.stats.country=n}

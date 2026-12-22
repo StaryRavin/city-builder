@@ -26,7 +26,9 @@ in vec3 vP;in vec2 vT;in vec3 vN;in vec4 vC;flat in uvec4 vM;in vec3 vL;
 uniform sampler2D uNoise;uniform sampler2D uText;layout(location=0) out vec4 oC;
 vec3 nmap(vec3 N,vec2 uv,vec2 n){vec3 dx=dFdx(vP),dy=dFdy(vP);vec2 ux=dFdx(uv),uy=dFdy(uv);vec3 px=cross(dy,N),py=cross(N,dx);vec3 T=px*ux.x+py*uy.x,B=px*ux.y+py*uy.y;float m=inversesqrt(max(max(dot(T,T),dot(B,B)),1e-14));return normalize(T*m*n.x+B*m*n.y+N*sqrt(max(.05,1.-dot(n,n))));}
 float bc(float d,float w,float f){return clamp((min(d+.5*f,w)-max(d-.5*f,-w))/f,0.,1.);}
-`+CAR_FS+`void main(){int m=int(vM.x),fl=int(vM.y),ex=int(vM.z);vec3 N=normalize(vN);vec3 V=normalize(uCam.xyz-vP);if(dot(N,V)<0.)N=-N;Surf s=surf(vP,N);float a=1.;vec2 uv=vT;if(m==15)uv*=2.4;float fm=max(length(fwidth(uv)),1e-4);
+`+CAR_FS+`uint uh(ivec2 p){uint h=uint(p.x)*374761393u+uint(p.y)*668265263u;h=(h^(h>>13))*1274126177u;return h^(h>>16);}
+vec4 parcel(vec2 p,out vec2 r){r=vec2(p.x*.956+p.y*.292,-p.x*.292+p.y*.956);float j=floor(r.y/96.);uint a=uh(ivec2(int(j),7));float w=110.+float(a&63u)*1.6,x=r.x+float((a>>8)&255u),i=floor(x/w);uint b=uh(ivec2(int(i),int(j)));vec2 l=vec2(x-i*w,r.y-j*96.);return vec4(float(b&255u)/255.,float((b>>8)&255u)/255.,min(min(l.x,w-l.x),min(l.y,96.-l.y)),float((b>>16)&255u)/255.);}
+void main(){int m=int(vM.x),fl=int(vM.y),ex=int(vM.z);vec3 N=normalize(vN);vec3 V=normalize(uCam.xyz-vP);if(dot(N,V)<0.)N=-N;Surf s=surf(vP,N);float a=1.;vec2 uv=vT;if(m==15)uv*=2.4;float fm=max(length(fwidth(uv)),1e-4);
  vec4 mn=texture(uNoise,vP.xz*.017+vP.y*.011),md=texture(uNoise,vP.xz*.13+vec2(vP.y*.05));
  if(m<200){vec4 t=matA(uv,m),n=matN(uv,m);vec3 alb=mix(t.rgb,t.rgb*vC.rgb,t.a);s.rough=n.w;s.ao=n.z;s.N=nmap(N,uv,n.xy*smoothstep(.16,.015,fm));alb*=.82+.36*mn.r;
   if(m==${M.tiles}){alb*=mix(1.,.62,smoothstep(.55,.8,md.r)*.8);alb=mix(alb,alb*vec3(.80,.92,.70),smoothstep(.62,.8,mn.g)*.5);s.f0=.03;}
@@ -80,6 +82,18 @@ float bc(float d,float w,float f){return clamp((min(d+.5*f,w)-max(d-.5*f,-w))/f,
  else if(m==223){s.alb=vC.rgb;a=fl==1?.85:.34;}
  else if(m==224){// вода
   vec2 q=vP.xz;float t=uCam.w;vec2 n=(texture(uNoise,q*.021+t*.006).rg-.5)+(texture(uNoise,q*.083-t*.011).gb-.5)*.6;n*=.10*smoothstep(3000.,100.,length(uCam.xyz-vP))+.012;s.N=normalize(vec3(n.x,1.,n.y));s.alb=vec3(.030,.045,.034);s.rough=.09;s.f0=.025;s.trace=0;}
+ else if(m==227){// поля вокруг деревни: наделы с межами, пашня, стерня, посевы, луга, рощи
+  vec2 q;vec4 L=parcel(vP.xz,q);vec4 n1=texture(uNoise,vP.xz*.0062),n2=texture(uNoise,vP.xz*.047),g=matA(vP.xz,11),gn=matN(vP.xz,11);float e=L.z+(n2.r-.5)*3.;
+  vec3 mead=mix(vec3(.080,.112,.040),vec3(.158,.156,.066),n1.r*.6+n2.g*.4),c=mead;float t=L.x,per=0.,amp=0.;
+  if(t<.15)c=mix(vec3(.046,.060,.026),vec3(.085,.078,.034),n2.g);
+  else if(t<.42)c=mead*(.86+.3*L.y);
+  else if(t<.60){c=mix(vec3(.300,.232,.104),vec3(.235,.196,.092),L.y);per=2.4;amp=.22;}
+  else if(t<.74){c=mix(vec3(.118,.082,.052),vec3(.090,.066,.045),L.y);per=1.1;amp=.42;}
+  else if(t<.90){c=mix(vec3(.058,.108,.026),vec3(.092,.132,.036),L.y);per=1.5;amp=.45;}
+  else{c=mix(vec3(.215,.180,.070),vec3(.150,.150,.052),L.y);per=1.0;amp=.40;}
+  if(per>0.){float v=L.w>.5?q.x:q.y,w=fwidth(v)/per,s1=.5+.5*sin(v*6.2832/per+(n2.b-.5)*1.2);c*=1.-amp*(s1-.5)*smoothstep(.55,.12,w);float tr=abs(fract(v/18.)-.5)*18.;c*=1.-.28*smoothstep(.9,.5,abs(tr-8.1))*smoothstep(.8,.2,fwidth(v));}
+  c=mix(mead*.82,c,smoothstep(1.2,2.8,e));c*=.80+.40*n2.r;
+  s.alb=c*mix(vec3(1.),g.rgb,smoothstep(.5,.05,fm));s.N=nmap(N,vP.xz,gn.xy*smoothstep(.16,.015,fm));s.ao=mix(1.,gn.z,smoothstep(.3,.03,fm));s.rough=.95;s.trans=.1;}
  else if(m==225||m==226){// трава парка и полей
   vec4 n1=texture(uNoise,vP.xz*.0062),n2=texture(uNoise,vP.xz*.047),n3=texture(uNoise,vP.xz*.0011);vec4 g=matA(vP.xz,11),gn=matN(vP.xz,11);vec3 c=mix(vec3(.080,.104,.040),vec3(.150,.142,.064),n1.r*.6+n2.g*.4);if(m==226){float f=n3.r*.7+n1.g*.3;c=mix(c,vec3(.21,.170,.088),smoothstep(.52,.60,f)*.8);c=mix(c,vec3(.050,.072,.030),smoothstep(.40,.30,f)*.8);}
   s.alb=c*mix(vec3(1.),g.rgb,smoothstep(.5,.05,fm))*(.78+.44*n2.r);s.N=nmap(N,vP.xz,gn.xy*smoothstep(.16,.015,fm));s.ao=mix(1.,gn.z,smoothstep(.3,.03,fm));s.rough=.95;s.trans=.1;}

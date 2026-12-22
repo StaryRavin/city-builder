@@ -27,7 +27,11 @@
   button:disabled { opacity:.45; cursor:default; }
   #v3d { width:100%; aspect-ratio:680/460; border-radius:6px; overflow:hidden; touch-action:none; background:#dfe7ea; position:relative; }
   #v3d canvas { display:block; width:100% !important; height:100% !important; }
-  #v3d[hidden], .grp[hidden] { display:none; }
+  #v3d[hidden], .grp[hidden], button[hidden] { display:none; }
+  .full #v3d { position:fixed; inset:0; z-index:5; aspect-ratio:auto; height:100%; border-radius:0; }
+  .full .bar { position:fixed; z-index:6; left:8px; right:8px; top:calc(8px + env(safe-area-inset-top,0px)); }
+  .full .bar > *:not(#b-3d):not(#g3d):not([aria-label="Масштаб"]) { display:none; }
+  .full .bar button { background:var(--bg); color:var(--fg); }
   .dlg { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,.35); z-index:10; padding:16px; }
   .dlg[hidden] { display:none; }
   .dlg .card { background:var(--bg); color:var(--fg); border-radius:10px; padding:16px; width:100%; max-width:300px; box-shadow:0 8px 30px rgba(0,0,0,.25); }
@@ -61,6 +65,8 @@
     <button id="r-l" type="button" aria-label="Повернуть влево">⟲</button>
     <button id="r-r" type="button" aria-label="Повернуть вправо">⟳</button>
     <button id="t-tilt" type="button">Наклон 60°</button>
+    <button id="b-walk" type="button">На улицу</button>
+    <button id="b-full" type="button" aria-pressed="false">Во весь экран</button>
   </div>
   <span class="sp"></span>
   <button id="b-vil10" type="button">Деревня 10</button>
@@ -123,6 +129,7 @@
   </div>
 </div>
 <script src="../shared/city3d.js"></script>
+<script src="../shared/city-hd.js"></script>
 <script>
 /*
  * Редактор дорог и участков.
@@ -540,7 +547,7 @@ function nodeAt(X){
 if(X.type==='node')return X.id;
 var n=nid++;nodes[n]={x:X.P[0],y:X.P[1]};
 if(X.type==='split'){var g=segs[X.seg];delete segs[X.seg];
-var ph=segPh(g),cw=segCw(g);segs[sid++]={a:g.a,b:n,ph:ph,cw:g.cw};segs[sid++]={a:n,b:g.b,ph:((ph-X.u)%cw+cw)%cw,cw:g.cw};
+var ph=segPh(g),cw=segCw(g);segs[sid++]={a:g.a,b:n,ph:ph,cw:g.cw,name:g.name};segs[sid++]={a:n,b:g.b,ph:((ph-X.u)%cw+cw)%cw,cw:g.cw,name:g.name};
 }
 return n;
 }
@@ -770,7 +777,7 @@ sv.addEventListener('wheel',function(e){e.preventDefault();var p=svgPt(e);zoomAt
 document.getElementById('z-in').addEventListener('click',function(){if(V3.on){if(V3.view)V3.view.zoom(1.25);return}zoomAt(1.25,VW/2,VH/2)});
 document.getElementById('z-out').addEventListener('click',function(){if(V3.on){if(V3.view)V3.view.zoom(0.8);return}zoomAt(0.8,VW/2,VH/2)});
 ['road','lot','exit','pan'].forEach(function(m){document.getElementById('m-'+m).addEventListener('click',function(){setMode(m)})});
-document.getElementById('b-clr').addEventListener('click',function(){nodes={};segs={};lots=[];exits=[];W=W0;ghost=[];drawStatic();idle();if(V3.on){fit3();build3D()}});
+document.getElementById('b-clr').addEventListener('click',function(){nodes={};segs={};lots=[];exits=[];W=W0;ghost=[];V3.bg=null;drawStatic();idle();if(V3.on){fit3();build3D()}});
 document.getElementById('b-demo').addEventListener('click',function(){
 nodes={};segs={};lots=[];exits=[];nid=1;sid=1;W=W0;ghost=[];
 function nd(x,y){var n=nid++;nodes[n]={x:x,y:y};return n}
@@ -841,10 +848,10 @@ skipped++;
 return {placed:placed,skipped:skipped,courtyard:courtyard};
 }
 function loadScene(sc){
-nodes={};segs={};lots=[];exits=[];nid=1;sid=1;colorN=0;W=sc.roadHalfWidth||W0;
+nodes={};segs={};lots=[];exits=[];nid=1;sid=1;colorN=0;W=sc.roadHalfWidth||W0;V3.bg=sc.context||null;
 var map=sc.nodes.map(function(q){var n=nid++;nodes[n]={x:q[0],y:q[1]};return n});
-sc.segs.forEach(function(e){var A=sc.nodes[e[0]],B=sc.nodes[e[1]],L=len(sub(B,A));
-segs[sid++]={a:map[e[0]],b:map[e[1]],ph:0,cw:L/Math.max(1,Math.round(L/s))};});
+sc.segs.forEach(function(e,ei){var A=sc.nodes[e[0]],B=sc.nodes[e[1]],L=len(sub(B,A));
+segs[sid++]={a:map[e[0]],b:map[e[1]],ph:0,cw:L/Math.max(1,Math.round(L/s)),name:sc.segNames?sc.segNames[ei]:undefined};});
 ghost=sc.buildings.map(function(b){var p=[];for(var i=0;i<b[0].length;i+=2)p.push([b[0][i],b[0][i+1]]);return {p:p,lv:b[1]}});
 derive();
 // тупики сцены — улицы, обрезанные краем района: дальше город продолжается
@@ -855,7 +862,7 @@ stEl.textContent=sc.name+'. Домов OSM: '+ghost.length+', поставлен
 if(V3.on){fit3();build3D()}
 return st;
 }
-document.getElementById('b-bg').addEventListener('click',function(){loadScene(JSON.parse(document.getElementById('scene-dorcol').textContent))});
+document.getElementById('b-bg').addEventListener('click',function(){var sc=JSON.parse(document.getElementById('scene-dorcol').textContent);sc.context='dorcol';loadScene(sc)});
 
 // ---------- деревня ----------
 /*
@@ -1095,28 +1102,33 @@ dlg.addEventListener('pointerdown',function(e){if(e.target===dlg)closeDlg();});
 
 // ---------- 3D-вид ----------
 /*
- * Вид под углом, как в картах. Рисует общий модуль City3D
- * (prototypes/shared/city3d.js) — тот же, что в просмотрщике симуляции
- * жизни: здесь только описание сцены из состояния редактора. Наклон 60° или
- * 30°, карту можно двигать, приближать и вращать. Строить можно только в 2D.
- * three.js подгружается при первом входе в 3D.
+ * Вид под углом и прогулка по улицам. Рисует движок CityHD
+ * (prototypes/shared/city-hd): дома из формы участка, улицы, деревья, машины
+ * и прохожие. Если браузер его не тянет — простой вид City3D
+ * (prototypes/shared/city3d.js, three.js), у обоих одинаковый набор функций.
+ * Здесь только описание сцены из состояния редактора. Строить — в 2D.
  */
-var V3={on:false,view:null};
+var V3={on:false,view:null,hd:!!window.CityHD,key:'',bg:null,ctx:null};
 var v3el=document.getElementById('v3d');
 function seeded(seed){var x=seed*9301+49297;return function(){x=(x*9301+49297)%233280;return x/233280}}
 function sceneDesc(){
 var bl=lots.map(function(l){var S=shape(l),o=S.parts.length?unionOutline(S.parts):{};
 return {outline:o.loop&&o.loop.length>=3?o.loop:null,parts:S.parts,floors:l.floors||1,style:styleOf(l),type:typeOf(l),bad:!!check(l,l),color:l.color}});
 return {cell:s,roadHalfWidth:W,
-segments:Object.keys(segs).map(function(id){var E=segEnds(segs[id]);return {a:E[0],b:E[1]}}),
+segments:Object.keys(segs).map(function(id){var E=segEnds(segs[id]);return {a:E[0],b:E[1],name:segs[id].name}}),
 nodes:Object.keys(nodes).filter(function(n){return degree(+n)>0}).map(function(n){return [nodes[n].x,nodes[n].y]}),
 zoneCells:G.drawn.map(function(c){return c.poly}),buildings:bl,
 gates:exits.filter(function(x){return nodes[x.node]}).map(function(x){return {at:[nodes[x.node].x,nodes[x.node].y],dir:exitDir(x),ok:exitValid(x)}})};
 }
-function build3D(){if(!V3.view)return;V3.view.setScene(sceneDesc());V3.view.render()}
+function build3D(){if(!V3.view)return;var d=sceneDesc();
+if(V3.hd){// сцена не изменилась — не собирать заново
+var k=JSON.stringify(d)+V3.bg;if(k===V3.key){V3.view.render();return}V3.key=k;
+if(V3.bg&&!V3.ctx){V3.ctx=fetch('scenes/'+V3.bg+'.context.json').then(function(r){return r.ok?r.json():null}).then(function(j){return j&&CityHD.decode(j)}).catch(function(){return null})}
+Promise.resolve(V3.bg?V3.ctx:null).then(function(c){if(V3.key!==k||!V3.view)return;if(c)d.ctx=c;V3.view.setScene(d)});return}
+V3.view.setScene(d);V3.view.render()}
 function render3(){if(V3.view&&V3.on)V3.view.render()}
 function fit3(){if(!V3.view)return;var xs=[],ys=[];Object.keys(nodes).forEach(function(n){xs.push(nodes[n].x);ys.push(nodes[n].y)});
-V3.view.fit(xs.length?[Math.min.apply(null,xs),Math.min.apply(null,ys),Math.max.apply(null,xs),Math.max.apply(null,ys)]:null)}
+V3.view.fit(xs.length?[Math.min.apply(null,xs),Math.min.apply(null,ys),Math.max.apply(null,xs),Math.max.apply(null,ys)]:null,V3.hd?{pts:xs.map(function(x,i){return [x,ys[i]]}),max:620,elev:36}:null)}
 /*
  * Контур объединения выпуклых частей участка: от каждого ребра части
  * отрезаются куски, лежащие внутри другой части или на общем с ней ребре
@@ -1177,15 +1189,26 @@ document.getElementById('b-3d').setAttribute('aria-pressed',on?'true':'false');
 document.getElementById('g3d').hidden=!on;
 sv.style.display=on?'none':'';v3el.hidden=!on;
 ['m-road','m-lot','m-exit','m-pan'].forEach(function(id){document.getElementById(id).disabled=on});
-if(!on){setMode(mode);return}
-hintEl.textContent='3D-вид: тяните, чтобы двигать карту; двумя пальцами, правой кнопкой или с Shift — вращать; колесо и −/+ — масштаб. Строить — в 2D.';
-City3D.loadThree(function(){if(!V3.view)V3.view=City3D.createView(v3el);fit3();build3D();},
+if(V3.view&&V3.view.pause)V3.view.pause(!on);
+if(!on){full3(false);setMode(mode);return}
+hint3();
+if(V3.view){fit3();build3D();return}
+if(V3.hd){V3.view=CityHD.createView(v3el,Object.assign({keys:'focus',onError:drop3,onLost:function(){drop3()}},window.__hd||{}));V3.view.onMode(hint3);tilt3();fit3();build3D();return}
+City3D.loadThree(function(){if(!V3.view)V3.view=City3D.createView(v3el);tilt3();fit3();build3D();},
 function(){stEl.textContent='Не удалось загрузить 3D-библиотеку (three.js).';set3D(false)});
 }
+// подробный движок не запустился: простой вид вместо него
+function drop3(e){if(e&&window.console)console.warn('CityHD:',e);if(V3.view&&V3.view.dispose)V3.view.dispose();V3.view=null;V3.hd=false;V3.key='';stEl.textContent='Подробный 3D-вид здесь не запустился — показываю простой.';if(V3.on)set3D(true)}
+function hint3(){if(!V3.on)return;var w=V3.view&&V3.view.mode==='walk';document.getElementById('b-walk').hidden=!V3.hd;document.getElementById('b-walk').textContent=w?'Наверх':'На улицу';
+hintEl.textContent=w?'На улице: WASD или стрелки — идти, с Shift — бежать; тянуть — осмотреться; нажать на землю — подойти; Esc — наверх.':'3D-вид: тяните, чтобы двигать карту; двумя пальцами, правой кнопкой или с Shift — вращать; колесо и −/+ — масштаб.'+(V3.hd?' Двойное нажатие — встать на улицу.':'')+' Строить — в 2D.'}
+function tilt3(){document.getElementById('t-tilt').textContent='Наклон '+Math.round(V3.view.elev)+'°'}
+function full3(on){document.body.classList.toggle('full',!!on);document.getElementById('b-full').setAttribute('aria-pressed',on?'true':'false');document.getElementById('b-full').textContent=on?'Свернуть':'Во весь экран';if(V3.on)render3()}
+document.getElementById('b-walk').addEventListener('click',function(){if(V3.view&&V3.view.walk&&V3.view.R)V3.view.walk(V3.view.mode!=='walk')});
+document.getElementById('b-full').addEventListener('click',function(){full3(!document.body.classList.contains('full'))});
 document.getElementById('b-3d').addEventListener('click',function(){set3D(!V3.on)});
 document.getElementById('r-l').addEventListener('click',function(){if(V3.view)V3.view.rotate(Math.PI/12)});
 document.getElementById('r-r').addEventListener('click',function(){if(V3.view)V3.view.rotate(-Math.PI/12)});
-document.getElementById('t-tilt').addEventListener('click',function(){if(V3.view)this.textContent='Наклон '+V3.view.toggleTilt()+'°'});
+document.getElementById('t-tilt').addEventListener('click',function(){if(V3.view){V3.view.toggleTilt();tilt3()}});
 
 // отладка для тестов
 window.__dbg={
@@ -1193,6 +1216,7 @@ toScreen:function(P){var pt=sv.createSVGPoint();pt.x=P[0]*view.k+view.tx;pt.y=P[
 clearLots:function(){lots=[];drawLots()},
 lotsRaw:function(){return lots},
 // внутренние функции для стресс-тестов
+v3:function(){return V3},
 api:{loadScene:loadScene,G:function(){return G},overlaps:overlaps,unionOutline:unionOutline,otherFrame:otherFrame,hitCell:hitCell,selFrom:selFrom,check:check,shape:shape,sideUV:sideUV,frame:frame,cellF:cellF,
 snap:snap,endFor:endFor,capOf:capOf,totals:totals,exportSim:exportSim,exitLinks:exitLinks,exits:function(){return exits},buildVillage:buildVillage,buildHamlet:buildHamlet,validate:validate,addRoad:addRoad,redraw:function(){drawStatic()},
 reset:function(){nodes={};segs={};lots=[];exits=[];nid=1;sid=1;drawStatic()},addLot:function(l){l.floors=l.floors||1+Math.floor(Math.random()*8);l.color=l.color||nextColor();lots.push(l)}},

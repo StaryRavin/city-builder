@@ -99,7 +99,7 @@ export class Renderer{
     const cs=Math.max(this.o.vol*(this.o.low?1.5:1),Math.max(sx,sz)/440),nx=Math.ceil(sx/cs),nz=Math.ceil(sz/cs),ny=this.o.low?9:13;S.vA=g.tex({target:gl.TEXTURE_3D,w:nx,h:nz,d:ny,ifmt:gl.RGBA16F});S.vB=g.tex({target:gl.TEXTURE_3D,w:nx,h:nz,d:ny,ifmt:gl.RGBA16F});
     S.v0=[x0,0,z0];S.v1=[1/sx,1/ym,1/sz];Object.assign(g.units,{uHeight:S.hm,uVolA:S.vA,uVolB:S.vB});const f2=g.fbo(),sc=this.sky.sun.map((v)=>v*SUNK);gl.disable(gl.DEPTH_TEST);
     for(let k=0;k<ny;k++){gl.bindFramebuffer(gl.FRAMEBUFFER,f2);gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,S.vA.t,0,k);gl.framebufferTextureLayer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT1,S.vB.t,0,k);gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);gl.viewport(0,0,nx,nz);g.use(this.p.vol,{uH:S.hm});g.f('uO',x0,0,z0,0);g.f('uS',1/sx,0,1/sz,0);g.f('uL',...this.sunDir);g.f('uSunK',...sc);g.f('uCell',cs);g.f('uY',Math.pow((k+0.5)/ny,1/0.6)*ym+0.1);g.tri();yield ['Свет',0.97+0.03*k/ny]}
-    gl.deleteFramebuffer(f2)}
+    gl.deleteFramebuffer(f2);S.on=true}
   size(w,h){w=Math.max(8,Math.round(w));h=Math.max(8,Math.round(h));if(this.w===w&&this.h===h)return;this.w=w;this.h=h;const g=this.g,gl=this.gl;if(this.rt)for(const k of ['c','d','ao','ao2'])g.del(this.rt[k]);const R=this.rt||(this.rt={fm:g.fbo(),fr:g.fbo(),fx:g.fbo(),rc:gl.createRenderbuffer(),rd:gl.createRenderbuffer()});
     const s=Math.min(this.o.msaa,gl.getParameter(gl.MAX_SAMPLES)),F=this.o.low?gl.R11F_G11F_B10F:gl.RGBA16F;gl.bindRenderbuffer(gl.RENDERBUFFER,R.rc);gl.renderbufferStorageMultisample(gl.RENDERBUFFER,s,F,w,h);gl.bindRenderbuffer(gl.RENDERBUFFER,R.rd);gl.renderbufferStorageMultisample(gl.RENDERBUFFER,s,gl.DEPTH_COMPONENT24,w,h);
     gl.bindFramebuffer(gl.FRAMEBUFFER,R.fm);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.RENDERBUFFER,R.rc);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,R.rd);const st=gl.checkFramebufferStatus(gl.FRAMEBUFFER);if(st!==gl.FRAMEBUFFER_COMPLETE)throw new Error('буфер кадра '+st);
@@ -150,7 +150,7 @@ export class Renderer{
       gl.disable(gl.POLYGON_OFFSET_FILL);
       const m2=mulM(new Float32Array([.5,0,0,0,0,.5,0,0,0,0,.5,0,.5,.5,.5,1]),M);c.key=dyn?'':key;c.m=m2;c.tx=tx;c.bias=(0.05+tx*0.9)/(2*dz);this.setCas(i,m2,tx,c.bias)}}
   setCas(i,m,tx,bias){this.u.set(m,32+i*16);this.u.set([tx,bias,this.o.shadow,0],132+i*4)}
-  frame(cam,t){const gl=this.gl,g=this.g,S=this.scene,u=this.u,R=this.rt;if(!S)return;this.stat.calls=this.stat.tri=0;
+  frame(cam,t){const gl=this.gl,g=this.g,S=this.scene,u=this.u,R=this.rt;if(!S||!S.on)return;this.stat.calls=this.stat.tri=0;
     const VP=mulM(cam.P,cam.V);u.set(VP,0);u.set(invM(VP),16);u.set([...cam.eye,t],80);u.set([...this.sunDir,this.o.night||0],84);const sc=this.sky.sun.map((v)=>v*SUNK);u.set([...sc,EXPO],88);u.set([1/(this.o.fog||10500),1/850,1/5600,0],92);u.set(this.sky.sh,96);u.set([...S.v0,0],144);u.set([...S.v1,0],148);u.set([this.w,this.h,1/this.w,1/this.h],152);
     gl.bindBuffer(gl.UNIFORM_BUFFER,this.ub);gl.bufferSubData(gl.UNIFORM_BUFFER,0,u);this.shadows(cam);this.stat.sh=this.stat.tri;this.stat.tri=0;gl.bindBuffer(gl.UNIFORM_BUFFER,this.ub);gl.bufferSubData(gl.UNIFORM_BUFFER,0,u);
     const pl=frustum(VP),e=cam.eye,dist=(b)=>Math.hypot(Math.max(b[0]-e[0],0,e[0]-b[3]),Math.max(b[1]-e[1],0,e[1]-b[4]),Math.max(b[2]-e[2],0,e[2]-b[5]));
@@ -161,7 +161,7 @@ export class Renderer{
     gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);g.use(this.p.inst);for(const q of B.b.values())this.drawB(q);for(const q of lv.b.values())if(q.n&&!this.mesh[q.mesh].man)this.drawB(q);
     if(lv.n){g.use(this.p.man);for(const q of lv.b.values())if(q.n&&this.mesh[q.mesh].man)this.drawB(q)}
     g.use(this.p.leaf);g.f('uD',0);for(const q of B.b.values())if(q.n&&this.mesh[q.mesh].leaf)this.drawB(q,true);gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-    if(S.vao.S){g.use(this.p.solid);this.draw(0,S.vao.S,vis.filter((c)=>c.S),'S');if(S.vao.F){gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.5,40);this.draw(0,S.vao.F,vis.filter((c)=>c.F),'F');gl.disable(gl.POLYGON_OFFSET_FILL)}}
+    if(S.vao.S||S.vao.F){g.use(this.p.solid);if(S.vao.S)this.draw(0,S.vao.S,vis.filter((c)=>c.S),'S');if(S.vao.F){gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.5,40);this.draw(0,S.vao.F,vis.filter((c)=>c.F),'F');gl.disable(gl.POLYGON_OFFSET_FILL)}}
     if(S.vao.D){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(-1,-3);g.use(this.p.solid);this.draw(0,S.vao.D,vis.filter((c)=>c.D),'D');gl.disable(gl.POLYGON_OFFSET_FILL);gl.disable(gl.BLEND)}
     gl.depthMask(false);g.use(this.p.sky);g.tri();gl.depthMask(true);
     // свод и пост-обработка
