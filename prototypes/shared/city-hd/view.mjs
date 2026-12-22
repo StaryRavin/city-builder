@@ -21,7 +21,7 @@ export function createView(el,opts){
   const S={scale:weak?0.75:1,ema:0,n:0,fail:0,last:0,hold:0};
   let R=null,ready=null,dead=false;
   const say=(t,p)=>{if(!opts.ui)return;bar.hidden=false;bar.style.opacity=1;bar.firstChild.textContent=t+'…';bar.style.setProperty('--p',Math.round(p*100)+'%');if(opts.onProgress)opts.onProgress(t,p)},hush=()=>{bar.style.opacity=0;setTimeout(()=>{if(bar.style.opacity==='0')bar.hidden=true},500)};
-  const make=()=>{R=new Renderer(cv,Object.assign({low:weak,shadow:weak?1536:2048,mat:weak?256:512,msaa:weak?2:4,ssao:!weak,sky:weak?[1024,256]:[2048,512],vol:2.4},opts.gl||{}));api.R=R;R.sunDir=dirOf(V.sun)};
+  const make=()=>{R=new Renderer(cv,Object.assign({low:weak,shadow:weak?1536:2048,mat:weak?256:512,msaa:weak?2:4,ssao:!weak,sky:weak?[2048,512]:[4096,1024],vol:2.4},opts.gl||{}));api.R=R;R.sunDir=dirOf(V.sun)};
   const dirOf=([e,a])=>nrm3([Math.cos(e*rad)*Math.sin(a*rad),Math.sin(e*rad),-Math.cos(e*rad)*Math.cos(a*rad)]);
   // выполнять по кусочкам, не занимая поток дольше ~14 мс
   async function run(gen,from,to,tok){for(;;){const t=now();let r;do{r=gen.next();if(r.done)return r.value;}while(now()-t<14);if(r.value)say(r.value[0],lerp(from,to,r.value[1]||0));await tick();if(dead||tok!=null&&tok!==V.token)return null}}
@@ -78,7 +78,7 @@ export function createView(el,opts){
   function loop(t){raf=0;if(dead||!R||!R.scene||!shown()){return}const dt=clamp((t-prev)/1000||0.016,0.001,0.1),gap=t-prev,cont=S.run&&gap<2500;if(cont)S.fps=S.fps?S.fps*0.93+70/Math.max(4,gap):1000/Math.max(4,gap);S.run=false;V.mode==='walk'?stepWalk(dt):stepMap(dt);const active=V.dirty||V.ptr.size||V.fly||Object.values(V.keys).some(Boolean)||V.joy,live=opts.life&&V.life;
     // без движения камеры хватает 30 кадров в секунду
     if(!active&&live&&weak&&gap<30){S.run=true;raf=requestAnimationFrame(loop);return}
-    prev=t;if(active||live){draw(dt,t);if(cont&&active)tune(t,gap)}V.dirty=R.late;if(active||live||V.dirty||V.spin||Math.hypot(...V.vel)>0){S.run=true;raf=requestAnimationFrame(loop)}}
+    prev=t;if(active||live){try{draw(dt,t)}catch(e){V.paused=true;if(opts.onError){opts.onError(e);return}throw e}if(cont&&active)tune(t,gap)}V.dirty=R.late;if(active||live||V.dirty||V.spin||Math.hypot(...V.vel)>0){S.run=true;raf=requestAnimationFrame(loop)}}
   // чёткость, мелочи и затенение подстраиваются под скорость устройства: цель — от 45 кадров в секунду
   function tune(t,ms){S.ema=S.ema?S.ema*0.85+ms*0.15:ms;const slow=S.ema>80;if(++S.n<(slow?5:24))return;S.n=0;
     if(S.ema>25){S.fail=t;if(S.scale>0.62)S.scale=Math.max(0.6,S.scale*(slow?0.72:0.87));else if(R.o.ssao)R.o.ssao=false;else if(R.lodK>0.55)R.lodK*=0.8;else if(S.scale>0.45)S.scale=0.45;else return}

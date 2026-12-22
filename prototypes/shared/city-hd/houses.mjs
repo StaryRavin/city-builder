@@ -88,10 +88,14 @@ export function buildHouse(out,b,env){
     const bits=(nb>0?B.win:0)|(st?B.street|(W.bits&~(e.L<3?B.pilaster|B.quoin:0)):B.back|(W.bits&(B.shutterBox|B.small)))|(blind?B.blind:0)|(W.bits&B.peel);
     const wc=st?R.wall:(blind&&r.chance(0.35)&&R.mat!==M.brick?mul3(rgb('#A06A52'),r.range(0.8,1.05)):dirt),wm=st?R.mat:(blind&&wc!==dirt?M.brick:R.mat===M.brick?M.brick:M.plaster);
     e.nb=nb;e.mg=mg;e.bw=nb?(e.L-2*mg)/nb:0;e.bal=bal;e.g=g;e.shop=shop;
-    const row=[e.L,0,H,seedN+i*7, st?R.gh:(N>1?R.gh:H),R.fh,nb,mg, wc[0],wc[1],wc[2],wm, R.trim[0],R.trim[1],R.trim[2],bits, g,bal,st?(R.kind==='small'?0.45:0.7):0.3,(W.bits&B.rust)?M.plaster:R.kind==='brick'?M.ashlar:wm, W.w,W.h,W.sill,W.dep, W.arch,W.mull,W.tr,st?W.sur:0, pk(R.frame),pk(R.shut),st?W.hood:0,pkc(R.plinth)];
+    // магазины: соседние окна под одной вывеской; от рода торговли зависит, что видно за стеклом
+    let sm=0;e.runs=[];for(const k of shop){const l=e.runs[e.runs.length-1];if(l&&l[1]===k-1&&l[1]-l[0]<2)l[1]=k;else e.runs.push([k,k,0,0])}
+    for(const q of e.runs){const u0=mg+q[0]*e.bw+0.12,u1=mg+(q[1]+1)*e.bw-0.12,s=rng(seedN+i*7+q[0]*131+5),cafe=u1-u0>=2.6&&rng(b.seed*11+Math.round((u0+u1)/2*10)).chance(0.34);q[2]=cafe?1:s.pick([0,0,0,2,2,3,3,1]);q[3]=s.pick(SHOPS[q[2]]);for(let k=q[0];k<=q[1];k++)sm+=q[2]*Math.pow(4,k)}
+    const row=[e.L,0,H,seedN+i*7, st?R.gh:(N>1?R.gh:H),R.fh,nb,mg, wc[0],wc[1],wc[2],wm, R.trim[0],R.trim[1],R.trim[2],bits, g,bal,st?(R.kind==='small'?0.45:0.7):0.3,(W.bits&B.rust)?M.plaster:R.kind==='brick'?M.ashlar:wm, W.w,W.h,W.sill,W.dep, W.arch,W.mull,W.tr,st?W.sur:0, pk(R.frame),pk(R.shut),(sm+1)*(st&&W.hood?1:-1),pkc(R.plinth)];
     e.id=out.wallRow(row);
     // верх закрытой соседом части не нужен, но сосед может быть ниже
     if(!(e.role==='party'&&e.cv.f>0.98&&e.cv.h>=top+0.5))wallQuad(C,e.a,e.b,0,top,0,e.L,e.o,e.id);
+    e.tight=st&&env.field.at(e.m[0]+e.o[0]*0.7,e.m[1]+e.o[1]*0.7)<-(env.SW-0.05);// дом у самой проезжей части: крыльцу нет места
     if(st&&fine)details(out,C,b,R,e,seedN+i*7);
     else if(!blind&&fine)backDetails(C,b,R,e);
   });
@@ -167,6 +171,9 @@ function flatRoof(out,C,b,R,E,top,fine){const P=b.P,S=C.S,r=R.r,n=P.length,th=0.
     else if(t<0.9){const p=place(0.7,8);if(p){const h=r.range(1.2,2);inst(C,'box',LOD.far,p[0],yr+h/2,p[1],yaw,r.range(0.7,1.3),h,0.55,0,rgb('#8F5A46'),M.brick);inst(C,'box',LOD.mid,p[0],yr+h+0.05,p[1],yaw,1.2,0.1,0.7,0,cop,M.concrete)}}
     else{const p=place(0.5,8);if(p)inst(C,'dish',LOD.mid,p[0],yr+0.3,p[1],r()*6,1,1,1,0,[0.75,0.75,0.74],M.metal)}}}
 
+// вывески по роду торговли: 0 — полки с товаром, 1 — кафе, 2 — одежда, 3 — пекарня и съестное
+const SHOPS=[[1,2,5,10,11,17,18,19,22,23,26,30,31,32,34,39,40,41,42,43,47],[3,6,7,8,15,20,21,24,25,36,37],[12,13,16,27,28,33,44],[0,4,9,14,29,35,38,45,46]];
+export const FLOWER=['#E3B23C','#D9A02C','#C9483A','#D77A93','#E8E1CF','#B0476E','#E08A3A'];
 // выступающие детали уличного фасада
 function details(out,C,b,R,e,seed){const r=rng(seed),W=R.w,N=R.N,yaw=-Math.atan2(e.d[1],e.d[0]),at=(u,o)=>add2(add2(e.a,mul2(e.d,u)),mul2(e.o,o)),bx=(l,u,y,o,w,h,d,c,m,x)=>{const p=at(u,o);inst(C,'box',l,p[0],y,p[1],yaw,w,h,d,0,c,m==null?M.plaster:m,x)};
   const T=R.trim,bay=(k)=>e.mg+(k+0.5)*e.bw,cl=R.kind==='classic'||R.kind==='grand';
@@ -181,6 +188,8 @@ function details(out,C,b,R,e,seed){const r=rng(seed),W=R.w,N=R.N,yaw=-Math.atan2
       if(cl||R.kind==='brick'){const s=W.sur;if(!W.arch){bx(LOD.fine,u-hw-s/2,(sl+tp)/2,0.025,s,W.h,0.05,T);bx(LOD.fine,u+hw+s/2,(sl+tp)/2,0.025,s,W.h,0.05,T);bx(LOD.fine,u,tp+s/2,0.03,W.w+2*s,s,0.06,T)}
         const hood=W.hood&&f<N-1||W.hood&&N<=3;if(hood){const y=tp+s+0.16;bx(LOD.fine,u,y-0.06,0.07,W.w+s*2+0.1,0.10,0.14,T);bx(LOD.fine,u,y+0.03,0.12,W.w+s*2+0.34,0.09,0.24,T);const ped=(f===1)&&(!(W.bits&B.hoodAlt)||k%2===0);if(ped){const p=at(u,0.10);inst(C,'prism',LOD.fine,p[0],y+0.075,p[1],yaw,W.w+s*2+0.34,0.42,0.2,0,T,M.plaster)}for(const g of [-1,1])bx(LOD.fine,u+g*(hw+s*0.6),y-0.24,0.07,0.12,0.32,0.13,T)}
         else if(W.arch||R.kind==='brick')bx(LOD.fine,u,tp+0.11,0.05,0.2,0.36,0.1,T)}}
+  // ящики с цветами на подоконниках
+  if(R.kind!=='panel'&&R.kind!=='office'&&R.kind!=='hall'){const q=rng(seed*3+1);if(q.chance(0.30)){const col=rgb(q.pick(FLOWER));for(let f=1;f<Math.min(N,4);f++)for(let k=0;k<e.nb;k++){if(own(k)||((e.bal>>k)&1)||!q.chance(0.55))continue;const u=bay(k),y=R.gh+(f-1)*R.fh+W.sill,w=W.w*0.86,p=at(u,0.17);bx(LOD.fine,u,y+0.09,0.17,w,0.17,0.19,[0.10,0.062,0.036],M.wood);inst(C,'flower',LOD.fine,p[0],y+0.17,p[1],yaw,w*0.46,0.17,0.15,0,col,3)}}}
   // сухарики под карнизом
   if(cl){const st=R.kind==='grand'?0.62:0.46,k=Math.floor((e.L-0.3)/st),y=R.H-(R.kind==='grand'?0.44:0.38);for(let i=0;i<k;i++)bx(LOD.fine,(i+0.5)*(e.L-0.3)/k+0.15,y,R.kind==='grand'?0.34:0.27,st*0.42,0.17,R.kind==='grand'?0.36:0.28,T)}
   // пилястры
@@ -193,13 +202,13 @@ function details(out,C,b,R,e,seed){const r=rng(seed),W=R.w,N=R.N,yaw=-Math.atan2
   // кондиционеры
   for(let f=1;f<N;f++)for(let k=0;k<e.nb;k++)if(!own(k)&&!((e.bal>>k)&1)&&r.chance(cl?0.05:0.13)){const p=at(bay(k)+(r.chance(0.5)?-1:1)*(W.w/2+0.55),0.22);inst(C,'ac',LOD.fine,p[0],R.gh+(f-1)*R.fh+W.sill-0.75,p[1],yaw,1,1,1,0,[0.74,0.73,0.70],M.metal)}
   // первый этаж: вывески, маркизы, крыльцо
-  const runs=[];for(const k of e.shop){const l=runs[runs.length-1];if(l&&l[1]===k-1&&l[1]-l[0]<2)l[1]=k;else runs.push([k,k])}
-  const yS=Math.min(R.gh-0.62,3.72);for(const[a,z]of runs){const u0=e.mg+a*e.bw+0.12,u1=e.mg+(z+1)*e.bw-0.12,u=(u0+u1)/2,w=u1-u0,hu=r.pick(['#24303A','#5B2A2A','#2E4638','#E8E2D4','#3A2E26','#1F3550','#7A5A2E','#C9B79A','#46302E','#2B2B2D']),bg=rgb(hu),dark=(bg[0]+bg[1]+bg[2])/3<0.25,lab=r.int(0,47);
+  const yS=Math.min(R.gh-0.62,3.72);for(const[a,z,ty,lb]of e.runs){const u0=e.mg+a*e.bw+0.12,u1=e.mg+(z+1)*e.bw-0.12,u=(u0+u1)/2,w=u1-u0,hu=r.pick(['#24303A','#5B2A2A','#2E4638','#E8E2D4','#3A2E26','#1F3550','#7A5A2E','#C9B79A','#46302E','#2B2B2D']),bg=rgb(hu),dark=(bg[0]+bg[1]+bg[2])/3<0.25,lab=(r.int(0,47),lb);
     bx(LOD.mid,u,yS,0.07,w,0.62,0.14,bg,M.wood);bx(LOD.mid,u,yS+0.35,0.12,w+0.1,0.08,0.26,mul3(bg,0.85),M.wood);const p=at(u,0.155);const tw=Math.min(w*0.86,3.4);inst(C,'label',LOD.mid,p[0],yS-0.21,p[1],yaw,tw,tw/8*1.0,1,0,dark?rgb('#F0E3C2'):rgb('#2A2622'),201,lab);b.shops=(b.shops||0)+1;
-    const t=r();if(t<0.42){const c=rgb(r.pick(['#A63D2F','#2F5D4A','#D9CBA8','#31507A','#8E2F3C','#C98A2B','#E6E0D2'])),d=r.range(1.1,1.7),q=at(u,0.14+d/2*0.92);inst(C,'awning',LOD.mid,at(u,0.14)[0],yS-0.36,at(u,0.14)[1],yaw,w,0.55,d,0,c,M.fabric,r.chance(0.45)?1:0)}
-    else if(t<0.6){const s=at(u1-0.1,0.55);inst(C,'box',LOD.mid,s[0],yS+0.1,s[1],yaw+Math.PI/2,0.9,0.6,0.07,0,bg,M.metal);inst(C,'label',LOD.fine,s[0]+e.d[0]*0.04,yS-0.02,s[1]+e.d[1]*0.04,yaw+Math.PI/2,0.8,0.18,1,0,dark?rgb('#F0E3C2'):rgb('#2A2622'),201,lab);inst(C,'label',LOD.fine,s[0]-e.d[0]*0.04,yS-0.02,s[1]-e.d[1]*0.04,yaw-Math.PI/2,0.8,0.18,1,0,dark?rgb('#F0E3C2'):rgb('#2A2622'),201,lab)}
-    b.fronts=b.fronts||[];b.fronts.push({u,w,e,awn:t<0.42})}
-  for(let k=0;k<e.nb&&k<12;k++){const g=Math.floor(e.g/Math.pow(4,k))%4;if(g<2)continue;const u=bay(k),p=at(u,0.3);if(g===2){inst(C,'box',LOD.mid,p[0],0.2,p[1],yaw,2.2,0.12,0.6,0,[0.42,0.41,0.39],M.concrete);bx(LOD.mid,u-1.22,1.62,0.05,0.24,3.1,0.1,T);bx(LOD.mid,u+1.22,1.62,0.05,0.24,3.1,0.1,T);bx(LOD.mid,u,3.3,0.08,2.95,0.26,0.18,T);bx(LOD.mid,u,3.48,0.14,3.15,0.1,0.32,T);const l=at(u+1.55,0.16);inst(C,'walllamp',LOD.fine,l[0],2.5,l[1],yaw,1,1,1,0,[0.05,0.05,0.05],M.metal)}
+    const t=r();if(t<0.42){const c=rgb(r.pick(['#965046','#3C6152','#D9CBA8','#46607F','#7E434A','#B99259','#E6E0D2'])),d=r.range(1.1,1.7),q=at(u,0.14+d/2*0.92);inst(C,'awning',LOD.mid,at(u,0.14)[0],yS-0.36,at(u,0.14)[1],yaw,w,0.55,d,0,c,M.fabric,r.chance(0.45)?1:0)}
+    else if(t<0.6){const s=at(u1-0.1,0.55);inst(C,'box',LOD.mid,s[0],yS+0.1,s[1],yaw+Math.PI/2,0.9,0.6,0.07,0,bg,M.metal);inst(C,'label',LOD.fine,s[0]-e.d[0]*0.04,yS-0.02,s[1]-e.d[1]*0.04,yaw+Math.PI/2,0.8,0.18,1,0,dark?rgb('#F0E3C2'):rgb('#2A2622'),201,lab);inst(C,'label',LOD.fine,s[0]+e.d[0]*0.04,yS-0.02,s[1]+e.d[1]*0.04,yaw-Math.PI/2,0.8,0.18,1,0,dark?rgb('#F0E3C2'):rgb('#2A2622'),201,lab)}
+    b.fronts=b.fronts||[];b.fronts.push({u,w,e,ty,lab,awn:t<0.42});
+    if(t>=0.42&&w>2.2&&r.chance(0.5)){const n=w>4?3:2;for(let j=0;j<n;j++){const q=at(u+((j+0.5)/n-0.5)*w*0.9,0.14);inst(C,'signlamp',LOD.fine,q[0],yS+0.40,q[1],yaw,1,1,1,0,dark?[0.045,0.046,0.05]:[0.09,0.085,0.075],205)}}}
+  for(let k=0;k<e.nb&&k<12;k++){const g=Math.floor(e.g/Math.pow(4,k))%4;if(g<2)continue;const u=bay(k),p=at(u,0.3);if(g===2){(b.doors=b.doors||[]).push({u,e});if(!e.tight)inst(C,'box',LOD.mid,p[0],0.2,p[1],yaw,2.2,0.12,0.6,0,[0.42,0.41,0.39],M.concrete);bx(LOD.mid,u-1.22,1.62,0.05,0.24,3.1,0.1,T);bx(LOD.mid,u+1.22,1.62,0.05,0.24,3.1,0.1,T);bx(LOD.mid,u,3.3,0.08,2.95,0.26,0.18,T);bx(LOD.mid,u,3.48,0.14,3.15,0.1,0.32,T);const l=at(u+1.55,0.16);inst(C,'walllamp',LOD.fine,l[0],2.5,l[1],yaw,1,1,1,0,[0.05,0.05,0.05],M.metal)}
     const hn=at(u-1.55,0.03);inst(C,'plate',LOD.fine,hn[0],2.35,hn[1],yaw,0.34,0.24,1,0,[0.03,0.06,0.18],202,1+(seed%89))}
   // водосточная труба и табличка улицы
   const du=0.14,dp=at(du,0.1);inst(C,'pipe',LOD.mid,dp[0],R.H/2-0.3,dp[1],0,0.11,R.H-0.7,0.11,0,r.chance(0.5)?[0.36,0.37,0.38]:mul3(R.wall,0.8),M.metal);

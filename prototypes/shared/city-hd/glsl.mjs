@@ -20,10 +20,11 @@ vec4 voro(vec2 uv,ivec2 per,int s,float jit){vec2 p=uv*vec2(per);ivec2 i=ivec2(f
  r.xy=sqrt(r.xy);return r;}
 `;
 export const FRAME=`
-layout(std140) uniform Frame{mat4 uVP;mat4 uInvVP;mat4 uSM[3];vec4 uCam;vec4 uSun;vec4 uSunC;vec4 uFog;vec4 uSH[9];vec4 uSMP[3];vec4 uVol0;vec4 uVol1;vec4 uScr;vec4 uMisc;};
+layout(std140) uniform Frame{mat4 uVP;mat4 uInvVP;mat4 uSM[3];vec4 uCam;vec4 uSun;vec4 uSunC;vec4 uFog;vec4 uSH[9];vec4 uSMP[3];vec4 uVol0;vec4 uVol1;vec4 uScr;vec4 uMisc;vec4 uHz[4];};
+vec3 hazeAt(vec3 d){float c=dot(d.xz,uSun.xz)/max(length(d.xz)*length(uSun.xz),1e-4),q=max(c,0.);q*=q;q*=q;return max(uHz[0].rgb+uHz[1].rgb*c+uHz[2].rgb*c*c+uHz[3].rgb*q*q,0.)*mix(vec3(1.),vec3(1.09,.91,1.05),smoothstep(.32,.06,uSun.y));}
 `;
 export const LIGHT=`
-uniform sampler2DArrayShadow uShadow;uniform samplerCube uEnv;uniform sampler3D uVolA;uniform sampler3D uVolB;uniform sampler2D uHeight;
+uniform sampler2DArrayShadow uShadow;uniform samplerCube uEnv;uniform sampler3D uVolA;uniform sampler3D uVolB;uniform sampler2D uHeight;uniform sampler2D uLamp;
 const float PI=3.14159265;
 float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
 // 5×5 PCF девятью билинейными выборками
@@ -43,18 +44,26 @@ vec3 volC(vec3 P){return vec3((P.x-uVol0.x)*uVol1.x,(P.z-uVol0.z)*uVol1.z,pow(cl
 // доля открытого неба для поверхности с нормалью N и отражённый свет
 void ambientAt(vec3 P,vec3 N,out vec3 amb,out float occ){vec3 c=volC(P);vec2 e=min(c.xy,1.-c.xy);float k=smoothstep(0.,.03,min(e.x,e.y));
  vec4 a=texture(uVolA,c);vec3 b=texture(uVolB,c).rgb;float hy=smoothstep(0.,20.,P.y);a=mix(vec4(0.,.35,0.,mix(.42,.95,hy)),a,k);b=mix(vec3(.105,.090,.072)*uSunC.rgb*(1.-.35*hy),b,k);
- occ=clamp(a.w*(.92+.8*dot(N,a.xyz)),.03,1.);amb=(shIrr(N)*occ+b*(1.05-.5*occ))/(1.-.46*(1.-occ));}
+ occ=clamp(a.w*(.92+.8*dot(N,a.xyz)),.03,1.);amb=(shIrr(N)*occ+b*(1.05-.5*occ))/(1.-.46*(1.-occ));
+ // вечером — пятна света от фонарей и витрин
+ if(uSun.w>0.&&k>0.){vec2 m=texture(uLamp,c.xy).rg*k*uSun.w;float hl=max(P.y-3.4,0.)/2.3,hs=max(P.y-1.6,0.)/1.7;amb+=vec3(1.,.63,.32)*m.r*m.r*(1./(1.+hl*hl))*1.05*(.75+.35*N.y)+vec3(1.,.74,.46)*m.g*(1./(1.+hs*hs))*.34*(.7+.3*N.y);}}
 vec3 skyEnv(vec3 d,float lod){return textureLod(uEnv,d,lod).rgb;}
 // отражение: небо или дома напротив (по карте высот)
 vec3 envRefl(vec3 P,vec3 R,float rough,float occ,int steps){float lod=rough*6.;vec3 s=skyEnv(vec3(R.x,abs(R.y)+.02,R.z),lod);
- vec3 far=mix(vec3(.16,.145,.13),vec3(.30,.28,.25),step(0.,dot(R.xz,-uSun.xz)))*(uSunC.rgb*.42+shIrr(vec3(0.,1.,0.))*.5);
+ vec3 fl=(uSunC.rgb*.42+shIrr(vec3(0.,1.,0.))*.5)*mix(.62,1.15,step(0.,dot(R.xz,-uSun.xz))),far=vec3(.235,.215,.19)*fl;
  float hit=0.;
- if(steps>0){vec2 st=vec2(uVol1.x,uVol1.z);float t=1.5;float hz=length(R.xz);for(int i=0;i<steps;i++){vec3 q=P+R*t;vec2 uv=(q.xz-uVol0.xz)*st;if(uv.x<0.||uv.y<0.||uv.x>1.||uv.y>1.||q.y>70.)break;float h=textureLod(uHeight,uv,0.).r;if(q.y<h){hit=smoothstep(0.,1.2,h-q.y);far*=.55+.9*fract(h*3.7);far*=.75+.5*step(.5,fract(q.y*.27))*step(.45,fract((q.x+q.z)*.33));break;}t*=1.28;}
+ if(steps>0){vec2 st=vec2(uVol1.x,uVol1.z);float t=1.2,t0=.2,hz=max(length(R.xz),1e-3);bool f=false,over=false;
+  for(int i=0;i<steps;i++){vec3 q=P+R*t;vec2 uv=(q.xz-uVol0.xz)*st;if(uv.x<0.||uv.y<0.||uv.x>1.||uv.y>1.)break;if(q.y>70.){over=true;break;}if(q.y<textureLod(uHeight,uv,0.).r){f=true;break;}t0=t;t*=1.35;}
+  if(f){for(int k=0;k<5;k++){float m=(t0+t)*.5;vec3 q=P+R*m;if(q.y<textureLod(uHeight,(q.xz-uVol0.xz)*st,0.).r)t=m;else t0=m;}
+   // чуть глубже поверхности: стена, если дом намного выше точки попадания, иначе крыша
+   vec3 q=P+R*t;float h=textureLod(uHeight,(q.xz+R.xz/hz*.7-uVol0.xz)*st,0.).r,wl=smoothstep(.3,1.1,h-q.y),b=hf3(floor(q.x/12.),floor(q.z/12.),3.),fd=smoothstep(55.,18.,t);
+   vec3 wc=mix(vec3(.19,.165,.14),vec3(.36,.32,.26),b)*mix(vec3(1.),vec3(1.12,.90,.78),step(.7,fract(b*7.)));wc*=1.-.5*fd*step(.42,fract(q.y*.31))*step(.5,fract((q.x+q.z)*.36));far=mix(mix(vec3(.20,.105,.075),vec3(.16,.16,.16),step(.55,fract(b*5.))),wc,wl)*fl;hit=1.;}
+  else if(!over)hit=smoothstep(.42,.12,R.y/hz);
   if(R.y<0.)hit=max(hit,smoothstep(0.,.05,-R.y));}
  else hit=smoothstep(.12,-.12,R.y-(1.-occ)*.55);
  return mix(s,far,hit);}
 vec3 fogged(vec3 c,vec3 P){vec3 d=P-uCam.xyz;float L=length(d);d/=L;float k=uFog.y,x=k*d.y*L;float od=uFog.x*exp(-k*max(uCam.y,0.))*(abs(x)>1e-3?(1.-exp(-x))/x*L:L);float fr=L*uFog.z;fr*=fr;float f=1.-exp(-od-fr*fr*1.8);
- vec3 fc=skyEnv(normalize(vec3(d.x,max(d.y,0.)+.035,d.z)),2.);return mix(c,fc,f);}
+ return mix(c,hazeAt(d),f);}
 float ggx(float nh,float a){a*=a;float d=nh*nh*(a-1.)+1.;return a/(PI*d*d);}
 struct Surf{vec3 P,Ng,N,V,alb;float rough,metal,f0,ao,sh;vec3 emi;float trans;int trace;};
 Surf surf(vec3 P,vec3 Ng){Surf s;s.P=P;s.Ng=Ng;s.N=Ng;s.V=normalize(uCam.xyz-P);s.alb=vec3(.5);s.rough=.9;s.metal=0.;s.f0=.04;s.ao=1.;s.sh=1.;s.emi=vec3(0.);s.trans=0.;s.trace=0;return s;}

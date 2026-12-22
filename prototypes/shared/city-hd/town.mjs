@@ -7,7 +7,7 @@
 import {add2,sub2,mul2,dot2,cr2,len2,nrm2,mix2,clamp,lerp,rng,rgb,mix3,mul3,hash2} from './core.mjs';
 import {area2,centroid,offset,outN,clean,simple,triangulate,RoadField,pip,polyDist,bbox2,segDist,perim} from './geom.mjs';
 import {M} from './materials.mjs';import {Out,LOD,quad,tris,inst} from './out.mjs';
-import {Neigh,buildHouse} from './houses.mjs';import {CAR_W,CAR_LEN} from './cars.mjs';
+import {Neigh,buildHouse,FLOWER} from './houses.mjs';import {CAR_W,CAR_LEN} from './cars.mjs';
 export const KERB=0.14;
 // особые материалы земли (см. surfaces.mjs)
 export const G={yard:220,road:221,paint:222,zone:223,water:224,park:225,field:226,land:227};
@@ -19,7 +19,7 @@ export class Grid2{// сетка многоугольников: «внутри 
   free(p,r){const c=this.c;for(let x=Math.floor((p[0]-r)/c);x<=Math.floor((p[0]+r)/c);x++)for(let y=Math.floor((p[1]-r)/c);y<=Math.floor((p[1]+r)/c);y++){const l=this.h.get(x*65536+y);if(l)for(const P of l)if(pip(p,P)||polyDist(p,P)<r)return false}return true}}
 
 // препятствия на улице: прямоугольники машин, столиков, скамеек, столбы и стволы — чтобы не ходить сквозь них
-const OB={lamp:[.12,.12],sign:[.05,.05],signpark:[.05,.05],signal:[.1,.1],bin:[.22,.2],bollard:[.08,.08],table:[.38,.38],bench:[.85,.3],planter:[.7,.3],container:[.75,.5],bike:[.8,.15],tree0:[.16,.16],tree1:[.22,.22],tree2:[.13,.13],tree3:[.2,.2],tree4:[.13,.13]};
+const OB={lamp:[.12,.12],sign:[.05,.05],signpark:[.05,.05],signal:[.1,.1],bin:[.22,.2],bollard:[.08,.08],table:[.38,.38],bench:[.85,.3],planter:[.7,.3],potsq:[.24,.24],potrd:[.26,.26],container:[.75,.5],bike:[.8,.15],tree0:[.16,.16],tree1:[.22,.22],tree2:[.13,.13],tree3:[.2,.2],tree4:[.13,.13]};
 for(const k in CAR_LEN)OB['car_'+k]=[CAR_LEN[k]/2,CAR_W[k]/2];
 class Obs{constructor(){this.h=new Map()}
   add(x,z,yaw,hx,hz){const o=[x,z,Math.cos(yaw),Math.sin(yaw),hx,hz],r=Math.hypot(hx,hz);for(let i=Math.floor((x-r)/4);i<=Math.floor((x+r)/4);i++)for(let j=Math.floor((z-r)/4);j<=Math.floor((z+r)/4);j++){const k=i*65536+j,l=this.h.get(k);if(l)l.push(o);else this.h.set(k,[o])}}
@@ -38,6 +38,10 @@ export function* buildTown(desc,opt){
   for(const b of B)for(const p of b.P)grow(p);
   if(!isFinite(bb[0])){bb[0]=bb[1]=-60;bb[2]=bb[3]=60}T.bounds=bb.slice();
   if(ctx)for(const b of ctx.b){const c=b.P[0];if(!c)continue;const d=Math.max(bb[0]-c[0],c[0]-bb[2],bb[1]-c[1],c[1]-bb[3]);if(opt.ctxR&&d>opt.ctxR)continue;push(b.P,{floors:b.f,type:'res',main:false,near:d<(opt.nearR==null?140:opt.nearR),fh:3.35,seed:B.length*5+11,style:null})}
+  // даль за краем карты: спальные районы и рощи — чтобы город не обрывался полем (выдуманы, не из OSM)
+  T.woods=[];if(ctx&&opt.far!==0){const r=rng(4242),m=[(bb[0]+bb[2])/2,(bb[1]+bb[3])/2],wet=(p)=>ctx.w.some((Q)=>pip(p,Q.o)&&!(Q.h||[]).some((h)=>pip(p,h)));
+    for(let g=0;g<64;g++){const a=g/64*6.2832+r.range(-.05,.05),R=2250+3300*Math.pow(r(),1.4),c=[m[0]+Math.cos(a)*R,m[1]+Math.sin(a)*R];if(r()<0.30){T.woods.push([c,r.range(120,330)]);continue}
+      const yaw=r()*3.1416,cs=Math.cos(yaw),sn=Math.sin(yaw),fl=r.pick([4,5,6,8,8,10,12,16]),st=r.range(48,72),n=r.int(8,22);for(let k=0;k<n;k++){if(r()<0.12)continue;const x=(k%5-2)*st+r.range(-9,9),z=(Math.floor(k/5)-1.5)*st*0.85+r.range(-7,7),p=[c[0]+x*cs-z*sn,c[1]+x*sn+z*cs];if(wet(p))continue;const w=r.range(9,24),d=r.range(6,8.5),q=r()<0.7?[w,d]:[d,w],P=[[-q[0],-q[1]],[q[0],-q[1]],[q[0],q[1]],[-q[0],q[1]]].map(([u,v])=>[p[0]+u*cs-v*sn,p[1]+u*sn+v*cs]);push(P,{floors:Math.max(2,Math.round(fl*r.range(0.6,1.25))),type:'res',main:false,near:false,far:true,fh:3.1,seed:B.length*5+11,style:null})}}}
   for(const b of B)b.h=b.floors*b.fh;
   const occ=new Grid2(16);for(const b of B)occ.add(b.P);T.houses=B;T.occ=occ;
   yield ['Улицы',0.04];
@@ -74,7 +78,7 @@ export function* buildTown(desc,opt){
   for(const a of desc.areas||[]){const P=a.poly.map(S),I=area2(P)<0?P.reverse():P,c=centroid(I),t=triangulate(I);tris(out.at(c[0],c[1]).D,t.pts,t.idx,KERB+0.014,G.zone,rgb(a.color||'#8FB3C9'),1,0)}
   for(const g of desc.gates||[]){const p=S(g.at),d=nrm2(g.dir),n=[-d[1],d[0]],q=add2(p,mul2(d,W*0.6)),yaw=-Math.atan2(n[1],n[0]),C=out.at(q[0],q[1]);for(const s of [-1,1])inst(C,'box',LOD.mid,q[0]+n[0]*s*(W+0.6),3.6,q[1]+n[1]*s*(W+0.6),yaw,0.5,7.2,0.5,0,[0.78,0.78,0.76],M.concrete);inst(C,'box',LOD.mid,q[0],6.6,q[1],yaw,2*W+1.7,1.3,0.3,0,rgb(g.ok===false?'#B8402E':'#2F6DA3'),205)}
   // ---------- дома ----------
-  const neigh=new Neigh(B),env={neigh,field};let done=0;
+  const neigh=new Neigh(B),env={neigh,field,SW};let done=0;
   for(const b of B){if(b.main){field.at(b.c[0],b.c[1]);const s=segs[nearSeg(segs,field,b.c)];b.street=s?s.name:null}
     b.lv=b.main||b.near?0:1;buildHouse(out,b,env);if(++done%60===0)yield ['Дома',0.24+0.5*done/B.length]}
   yield ['Деревья и фонари',0.76];
@@ -99,7 +103,7 @@ function blockBuilt(P,B){const b=bbox2(P);let s=0;for(const h of B){const c=h.c;
  * Тротуар: полоса постоянной ширины снаружи от кромки квартала; на выпуклых
  * углах — веер (закругление бордюра), на вогнутых — пересечение полос.
  */
-const PAVE=rgb('#B5AFA4'),GRAN=rgb('#A9A6A1');
+const PAVE=rgb('#A9A398'),GRAN=rgb('#A9A6A1');
 function sidewalk(out,P,swAt,main,field,segs){const n=P.length,E=P.map((a,i)=>{const b=P[(i+1)%n],d=nrm2(sub2(b,a)),o=outN(d),m=mix2(a,b,0.5);return {a,b,d,o,L:len2(sub2(b,a)),sw:Math.max(0.02,swAt(add2(m,mul2(o,0.6))))}});
   const kt=0.16,ring=(k)=>{// k — какая доля: 0 — внутренняя кромка бордюра, 1 — внешняя
     return P.map((v,i)=>{const e0=E[(i+n-1)%n],e1=E[i],c=cr2(e0.d,e1.d),r0=Math.max(0.01,e0.sw-(k?0:kt)),r1=Math.max(0.01,e1.sw-(k?0:kt)),q=[];
@@ -159,7 +163,13 @@ function props(out,T,segs,nMain,field,occ,blocks,B,SW,ctx,opt,W){const tree=(p,v
         for(const[z,g]of [[s.z0,1],[s.z1,-1]])if(z!=null){const u=g>0?z:L-z;for(let q=0;q<5;q++){const p=at(u+g*(0.7+q*1.35),sd*(s.cw+0.3));if(take(p,0.25))inst(out.at(...p),'bollard',LOD.fine,p[0],KERB,p[1],0,1,1,1,0,[1,1,1],205)}}}}
     if(main)for(const[z,g,nd]of [[s.z0,1,s.n0],[s.z1,-1,s.n1]])if(z!=null&&nd.e.length>=4&&hash2(nd.i,5)<0.55){const u=g>0?z+0.9:L-z-0.9,sd=g>0?-1:1,p=at(u,sd*(s.cw+0.35));inst(out.at(...p),'signal',LOD.mid,p[0],KERB,p[1],yaw+(g>0?Math.PI/2:-Math.PI/2)+Math.PI,1,1,1,0,[1,1,1],205)}});
   // столики кафе у витрин
-  for(const b of B)if(b.main&&b.fronts)for(const f of b.fronts){const r=rng(b.seed*11+Math.round(f.u*10)),e=f.e;if(!r.chance(0.34)||f.w<2.6)continue;const um=r.chance(0.55),col=rgb(r.pick(['#D8CDB4','#B0402F','#2F5D4A','#D9D2C2','#31507A']));for(let u=f.u-f.w/2+0.9;u<f.u+f.w/2-0.5;u+=2.1){const p=add2(add2(e.a,mul2(e.d,u)),mul2(e.o,0.95));if(!take(p,0.9)||!occ.free(p,0.4)||field.at(p[0],p[1])<-(SW-0.9))continue;const ty=r()*6;inst(out.at(...p),'table',LOD.fine,p[0],KERB,p[1],ty,1,1,1,0,[1,1,1],205);for(const a of [0.4,2.4,4.6])if(r.chance(0.5)){const g=a-ty;T.stand.push([p[0]+Math.cos(g)*0.70,p[1]+Math.sin(g)*0.70,Math.PI-g,2,r()])}if(um&&!f.awn)inst(out.at(...p),'umbrella',LOD.mid,p[0],KERB,p[1],r()*6,1,1,1,0,col,205)}}
+  for(const b of B)if(b.main&&b.fronts)for(const f of b.fronts){const r=rng(b.seed*11+Math.round(f.u*10)),e=f.e;if(!r.chance(0.34)||f.w<2.6)continue;const um=r.chance(0.55),col=rgb(r.pick(['#D8CDB4','#9C7266','#5E7568','#D9D2C2','#66788C']));for(let u=f.u-f.w/2+0.9;u<f.u+f.w/2-0.5;u+=2.1){const p=add2(add2(e.a,mul2(e.d,u)),mul2(e.o,0.95));if(!take(p,0.9)||!occ.free(p,0.4)||field.at(p[0],p[1])<-(SW-0.9))continue;const ty=r()*6;inst(out.at(...p),'table',LOD.fine,p[0],KERB,p[1],ty,1,1,1,0,[1,1,1],205);for(const a of [0.4,2.4,4.6])if(r.chance(0.5)){const g=a-ty;T.stand.push([p[0]+Math.cos(g)*0.70,p[1]+Math.sin(g)*0.70,Math.PI-g,2,r()])}if(um&&!f.awn)inst(out.at(...p),'umbrella',LOD.mid,p[0],KERB,p[1],r()*6,1,1,1,0,col,205)}}
+  // горшки с цветами и круглые кусты у витрин и подъездов
+  const pot=(p,r,big)=>{const o=out.at(...p),col=r.pick([[0.055,0.057,0.06],[0.30,0.29,0.27],[0.26,0.10,0.055],[0.48,0.46,0.42]]),k=big?r.range(1,1.25):r.range(0.62,0.95),q=r.chance(0.5);inst(o,q?'potsq':'potrd',LOD.fine,p[0],KERB,p[1],r()*0.2-0.1,k,k,k,0,col,205);if(big)bush(p,KERB+0.36*k,0.62*k,Math.round(p[0]*31+p[1]*17));else{const s=0.29*k*r.range(0.9,1.25);inst(o,'flower',LOD.fine,p[0],KERB+0.38*k,p[1],r()*6.28,s,s*r.range(0.75,1),s,0,rgb(r.pick(FLOWER)),3)}};
+  for(const b of B)if(b.main){for(const f of b.fronts||[]){const r=rng(b.seed*13+Math.round(f.u*10)+3),e=f.e,P=(u,o)=>add2(add2(e.a,mul2(e.d,u)),mul2(e.o,o)),put=(u,o,big)=>{const p=P(u,o);if(field.at(p[0],p[1])<-(SW-0.5)||!take(p,0.3))return;pot(p,r,big)};
+      if(f.lab===4){for(let u=f.u-f.w/2+0.3;u<f.u+f.w/2-0.2;u+=0.42)for(const o of [0.34,0.74])if(r.chance(0.85))put(u+r.range(-0.05,0.05),o,false);continue}
+      if(!r.chance(0.62))continue;const big=r.chance(0.45);for(const g of [-1,1]){put(f.u+g*(f.w/2-0.18),0.36,big);if(!big&&r.chance(0.6))put(f.u+g*(f.w/2-0.66),0.34,false)}}
+    for(const f of b.doors||[]){const r=rng(b.seed*17+Math.round(f.u*10)+7),e=f.e;if(!r.chance(0.45))continue;const big=r.chance(0.55);for(const g of [-1,1]){const p=add2(add2(e.a,mul2(e.d,f.u+g*1.72)),mul2(e.o,0.36));if(f.u+g*1.72<0.3||f.u+g*1.72>e.L-0.3||field.at(p[0],p[1])<-(SW-0.5)||!take(p,0.3))continue;pot(p,r,big)}}}
   // те, кто стоит: пары за разговором, люди с телефоном, у витрин
   for(const Q of T.paths){if(!Q.main)continue;const P=Q.P,r=rng(Math.round(Q.len*3)+7);for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length],L=len2(sub2(b,a));if(L<6)continue;const d=nrm2(sub2(b,a)),o=outN(d);for(let u=r.range(1,22);u<L-1;u+=r.range(14,42)){const t=r(),p=add2(add2(a,mul2(d,u)),mul2(o,r.chance(0.6)?-1.15:0.55));if(!occ.free(p,0.3)||!take(p,0.65))continue;const y=Math.atan2(-d[1],d[0])+r.range(-0.4,0.4);if(t<0.45){T.stand.push([p[0],p[1],y,1,r()*0.5]);const q=add2(p,mul2(d,0.85));T.stand.push([q[0],q[1],y+Math.PI,1,r()*0.5]);if(r.chance(0.3)){const w=add2(add2(p,mul2(d,0.42)),mul2(o,0.6));T.stand.push([w[0],w[1],Math.atan2(o[1],-o[0]),1,r()*0.5])}}else T.stand.push([p[0],p[1],t<0.8?Math.atan2(-o[1],o[0])+r.range(-0.5,0.5):Math.atan2(o[1],-o[0]),1,t<0.8?0.56+r()*0.4:0.4])}}}
   // дворы, парки и пустые кварталы
@@ -168,6 +178,7 @@ function props(out,T,segs,nMain,field,occ,blocks,B,SW,ctx,opt,W){const tree=(p,v
     // сараи и машины во дворе
     if(main&&P.built>0.1){const m=Math.floor(ar/900);for(let q=0;q<m;q++){const p=[r.range(bx[0],bx[2]),r.range(bx[1],bx[3])];if(!pip(p,P)||polyDist(p,P)<4||!occ.free(p,2.6)||!take(p,2.4))continue;inst(out.at(...p),'car_'+r.pick(['hatch','sedan','suv']),LOD.mid,p[0],KERB,p[1],r()*6.283,1,1,1,0,rgb(r.pick(CARCOL)),205)}}});
   if(ctx){ctx.t.forEach((p,i)=>{if(field.at(p[0],p[1])<-4||!occ.free(p,1)||!take(p,1.4))return;tree(p,[0,1,1,3,2][Math.floor(hash2(i,2)*5)],1,i+90000)});const lim=opt.parkTrees==null?5200:opt.parkTrees;let made=0;
+    T.woods.forEach(([c,R],i)=>{const r=rng(i*77+5),n=Math.round(R*0.22);for(let q=0;q<n;q++){const a=r()*6.283,d=R*Math.sqrt(r())*r.range(0.7,1.1);tree([c[0]+Math.cos(a)*d*1.6,c[1]+Math.sin(a)*d*0.8],r.pick([1,3,3]),r.range(0.95,1.4),i*300+q+70000)}});
     ctx.p.map((P,i)=>[P,i,area2(P)]).sort((a,b)=>b[2]-a[2]).forEach(([P,i,ar])=>{const r=rng(i*57+1),bx=bbox2(P),n=Math.floor(ar*(P.wood?0.022:0.0062)*((bx[2]-bx[0])*(bx[3]-bx[1])/ar));for(let q=0;q<n&&made<lim;q++){const p=[r.range(bx[0],bx[2]),r.range(bx[1],bx[3])];if(!P.wood&&hash2(Math.floor(p[0]/34)+i,Math.floor(p[1]/34))<0.42)continue;if(!pip(p,P)||field.at(p[0],p[1])<1.2||!occ.free(p,3)||!take(p,P.wood?1.9:2.3))continue;made++;tree(p,r.pick([1,3,3,1,0,4]),r.range(0.85,1.25),i*400+q)}})}
   // деревья на внешних землях, если окружения нет
   if(!ctx&&opt.trees!==0)country(T,blocks,field,occ,take,tree,opt)
